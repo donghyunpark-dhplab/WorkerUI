@@ -1,0 +1,17 @@
+{
+  "font": "crates/worker-ui/assets/lucide-subset.ttf",
+  "table": "crates/worker-ui/src/lucide.gen.rs",
+  "licence": "crates/worker-ui/assets/LICENSE-lucide.txt",
+  "glyph_trait": "crate::icons::IconGlyph",
+  "icons": [
+    ["ChevronLeft", "chevron-left"],
+    ["ChevronRight", "chevron-right"],
+    ["ChevronDown", "chevron-down"],
+    ["X", "x"],
+    ["Info", "info"],
+    ["CircleCheck", "circle-check"],
+    ["TriangleAlert", "triangle-alert"],
+    ["CircleAlert", "circle-alert"],
+    ["FolderOpen", "folder-open"]
+  ]
+}

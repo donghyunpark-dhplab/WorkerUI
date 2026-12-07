@@ -1,0 +1,4 @@
+*.sh text eol=lf
+# Fonts are binary. The lucide subset is pinned by its SHA-256 (see the header of
+# crates/worker-ui/src/lucide.gen.rs), so its bytes must never be converted.
+*.ttf binary

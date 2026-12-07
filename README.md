@@ -1,0 +1,144 @@
+# WorkerUI
+
+For DHPLab Worker series egui products only; not a general-purpose library.
+
+`worker-ui` (in `crates/worker-ui`) holds the egui UI parts the Worker series products share, so
+that a choice, a button, a form row, a notice and a toast look and behave the same in every
+product:
+
+- `theme`: the colours common to the series (state colours, warning and error text, the input
+  border), the four text sizes, the corner radius, and the product's accent, which the product
+  passes in.
+- `fonts`: the OS fonts (egui's built-in fonts stay off) and the lucide icon subset.
+- `icons`: lucide icons in four sizes.
+- `test_support` (feature `test-support`): run one egui pass without a window, for screen tests,
+  and check a product's lucide subset and the hue of its accent.
+
+The parts, one line each:
+
+- `widgets::segmented`, `widgets::segmented_grid`: "pick one" as framed cells of equal width.
+- `widgets::primary_button`: the accent-filled button of a window; a blocked one says why.
+- `widgets::icon_only_button`: an icon without a frame at rest, named by its tooltip.
+- `widgets::term_label`: a label with a dotted underline that explains a term on hover.
+- `widgets::FormGrid`: labels and inputs on fixed columns, with a unit column and the errors and
+  hints under the inputs. A form with units must turn the unit column on (`unit_column`), so
+  that inputs with and without a unit end on one line.
+- `widgets::text_input`: a one-line field with the error border when wrong.
+- `widgets::FactsGrid`: read-only names and values; the values start on one line and wrap in
+  their column.
+- `widgets::checkbox_group`: a check box with a text label and the fields that depend on it,
+  dimmed while it is off.
+- `widgets::notice_band`: a warning band, or an information band folded to one line.
+- `widgets::state_color`, `widgets::paint_dot`, `widgets::selected_row_bg`: state colours, the
+  state dot and the selected row background.
+- `dialog::Dialog`: a dialog window of fixed width, as tall as its content, with [Cancel]
+  [primary] at the right; an optional header stays while only the body scrolls.
+- `dialog::Dialog::show_plain`: the dialog frame without the bottom row, for changes that apply at
+  once (e.g. settings); the title bar's close button and Escape close it.
+- `dialog::confirm`: a modal question with [Cancel] [primary]; Escape and a click outside cancel.
+- `tabs::tab_strip`: tabs with one mark each, cut with "…", scrolled by whole tabs.
+- `toolbar::toolbar`: a toolbar that wraps by groups and leaves no group alone on a row.
+- `status_bar::status_bar`, `status_bar::status_line`: parts joined with " · " and cut with "…",
+  and a word at the right.
+- `table::Columns`, `table::ColumnHeadings`: column widths from the values and small headings
+  aligned like them.
+- `panel::SidePanel`: a resizable side panel that starts folded in a narrow window.
+- `fold::Fold`: a header with a lucide chevron that folds what is under it.
+- `path::path_label`: a path broken only after folder separators, with the file name on its own
+  line.
+- `toast::Toasts`: short messages stacked in a corner of the window, clear of the areas given.
+
+The crate holds no wording and no product colour: texts are arguments, and the accent is given to
+`theme::apply`. Its API follows the needs of the series and changes when they do.
+
+## Use
+
+A product depends on the crate as a git dependency pinned to a full commit hash with `rev`, never
+a branch, and commits the matching `Cargo.lock`:
+
+```toml
+[dependencies]
+worker-ui = { git = "https://github.com/donghyunpark-dhplab/WorkerUI", rev = "<full commit hash>" }
+```
+
+The crate depends on `egui` 0.37 without default features; the product uses the same egui version.
+Raising the pinned `rev` means running the product's screen tests again on Windows and Linux.
+
+## Icon font
+
+Icons are lucide glyphs drawn from subset fonts, never from a text font. There are two subsets:
+
+- The crate's own, `crates/worker-ui/assets/lucide-subset.ttf`, holds the icons the crate's parts
+  draw (listed in `icon-font.json`), so the parts draw and test without a product.
+- Each product makes its own subset for the icons only it draws, and passes the bytes to
+  `fonts::install(ctx, Some(bytes))`. A product without icons of its own passes `None`.
+
+The icon family is the crate's subset, then the product's; no system font is in it. Both subsets
+are cut from the same lucide package, so an icon that is in both is the same glyph at the same
+codepoint.
+
+`tools/gen-icon-font.mjs` makes both. It needs only Node. Download the lucide package named in its
+header into a folder outside the repository and unpack it:
+
+```sh
+npm pack lucide-static@1.82.0 && tar xzf lucide-static-1.82.0.tgz    # -> package/
+node tools/gen-icon-font.mjs --source <path>/package                   # regenerate the crate's subset
+node tools/gen-icon-font.mjs --check                                   # verify the committed files
+node tools/gen-icon-font.mjs --check --source <path>/package           # also rebuild and compare
+```
+
+A product writes its own config (paths are relative to the config file) and runs the generator
+of a local clone of WorkerUI with `--config`:
+
+```json
+{
+  "font": "crates/app/assets/lucide-product.ttf",
+  "table": "crates/app/src/lucide_product.gen.rs",
+  "licence": "crates/app/assets/LICENSE-lucide.txt",
+  "glyph_trait": "worker_ui::icons::IconGlyph",
+  "icons": [["Plus", "plus"], ["Send", "send"]]
+}
+```
+
+```sh
+node <WorkerUI clone>/tools/gen-icon-font.mjs --config icon-font.json --source <path>/package
+```
+
+The parts take any `impl worker_ui::icons::IconGlyph` as their icon. With `glyph_trait` set, the
+generated table implements that trait for the product's `Icon` enum, so the product's icons go
+into the parts as they are.
+
+The generator checks the SHA-256 of the package's font, and records the package in the
+`source-package` line of each generated table. To keep the two subsets on one lucide version, a
+product test calls (feature `test-support`):
+
+```rust
+worker_ui::test_support::assert_same_lucide_source(include_str!("lucide_product.gen.rs"));
+```
+
+When the crate moves to another lucide version, every product regenerates its subset with the
+same package before it raises its pinned `rev`.
+
+## Tests
+
+```sh
+cargo test --locked --workspace --all-features
+```
+
+The screen tests draw with the OS fonts. A Linux test PC needs the packages `fonts-noto-cjk` and
+`fonts-dejavu-core`; on Windows the system fonts (Segoe UI, Malgun Gothic, Consolas) are used.
+Without a Korean font the Hangul tests fail rather than skip.
+
+## Licence
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option. Copyright (c) DHPLab Consulting.
+
+The embedded icon font `crates/worker-ui/assets/lucide-subset.ttf` is a subset of
+[Lucide](https://lucide.dev) (lucide-static 1.82.0), ISC License, some icons MIT (Feather); its
+licence is in `crates/worker-ui/assets/LICENSE-lucide.txt`. `tools/gen-icon-font.mjs` regenerates
+the subset and its Rust table; `node tools/gen-icon-font.mjs --check` verifies them.
