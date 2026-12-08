@@ -63,13 +63,20 @@ pub const TEXT_SMALL: f32 = 11.0;
 pub const TEXT_BODY: f32 = 13.0;
 /// Monospace: logs, dumps and input.
 pub const TEXT_MONO: f32 = 12.5;
-/// Window titles. Nothing in a window is larger.
+/// Window titles. Nothing in a window is larger, besides the display sizes of a screen built
+/// around a large number ([`DISPLAY_SIZES`]).
 pub const TEXT_HEADING: f32 = 15.0;
 /// The four text sizes, smallest first. Every text of a part is one of them.
-///
-/// Room is kept for two "display" sizes (a key figure and the secondary value next to it), only
-/// for screens whose main content is a large number. They are not defined yet.
 pub const TEXT_SIZES: [f32; 4] = [TEXT_SMALL, TEXT_MONO, TEXT_BODY, TEXT_HEADING];
+
+/// The key figure of a screen whose main content is a large number (U-28): a value or a
+/// distance, such as "-52" of "-52 dBm". Its unit stays in the body size.
+pub const TEXT_DISPLAY: f32 = 56.0;
+/// A state word next to the key figure on such a screen (U-28), such as "Getting closer".
+pub const TEXT_DISPLAY_SECONDARY: f32 = 36.0;
+/// The two display sizes, smaller first. They are outside [`TEXT_SIZES`] on purpose: no part
+/// uses them, only a screen built around a large number.
+pub const DISPLAY_SIZES: [f32; 2] = [TEXT_DISPLAY_SECONDARY, TEXT_DISPLAY];
 
 /// Corner radius of every widget, tab and band.
 pub const CORNER_RADIUS: u8 = 4;

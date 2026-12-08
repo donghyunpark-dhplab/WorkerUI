@@ -84,6 +84,17 @@ pub struct Confirm {
     pub cancel: Rect,
 }
 
+/// Which button of a confirmation window has the keyboard focus when it opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ConfirmFocus {
+    /// No button: Enter does nothing until the user moves the focus ([`confirm`]).
+    #[default]
+    None,
+    /// `[Cancel]`, so Enter or Space answers [`Answer::Cancel`]: for a question whose primary
+    /// action cannot be undone (clearing, deleting, disconnecting).
+    Cancel,
+}
+
 /// A modal confirmation window over the app: the title, the text (wrapped to
 /// [`CONFIRM_WIDTH`]), then `[Cancel]` `[primary]` at the right. Escape and a click outside the
 /// window are [`Answer::Cancel`]. Call it every frame while the question is open.
@@ -91,6 +102,17 @@ pub fn confirm(
     ctx: &Context,
     id_salt: impl Hash + std::fmt::Debug,
     texts: &ConfirmTexts<'_>,
+) -> Confirm {
+    confirm_with_focus(ctx, id_salt, texts, ConfirmFocus::None)
+}
+
+/// [`confirm`], with `focus` given the keyboard focus while no widget has it (so from the frame
+/// the window opens; the user can still move the focus with Tab).
+pub fn confirm_with_focus(
+    ctx: &Context,
+    id_salt: impl Hash + std::fmt::Debug,
+    texts: &ConfirmTexts<'_>,
+    focus: ConfirmFocus,
 ) -> Confirm {
     let modal = egui::Modal::new(Id::unique(("worker-ui-confirm", id_salt))).show(ctx, |ui| {
         ui.set_width(CONFIRM_WIDTH);
@@ -100,7 +122,11 @@ pub fn confirm(
         ui.add_space(10.0);
         let (primary, cancel) = right_row(ui, |ui| {
             let primary = primary_button(ui, None, texts.primary);
-            (primary, ui.button(texts.cancel))
+            let cancel = ui.button(texts.cancel);
+            if focus == ConfirmFocus::Cancel && ui.memory(|m| m.focused().is_none()) {
+                cancel.request_focus();
+            }
+            (primary, cancel)
         });
         (text, primary, cancel)
     });
@@ -1333,6 +1359,44 @@ mod tests {
         });
         out.textures_delta.clear();
         got.unwrap()
+    }
+
+    /// With `ConfirmFocus::Cancel` the window opens with `[Cancel]` focused, so Enter cancels;
+    /// with no focus Enter answers nothing.
+    #[test]
+    fn cancel_can_take_the_focus_when_the_window_opens() {
+        let texts = ConfirmTexts {
+            title: "Clear the log",
+            text: "All entries will be cleared.",
+            primary: "Clear",
+            cancel: "Cancel",
+        };
+        let enter = || {
+            vec![Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]
+        };
+        for (focus, want) in [
+            (ConfirmFocus::Cancel, Some(Answer::Cancel)),
+            (ConfirmFocus::None, None),
+        ] {
+            let ctx = ctx();
+            let pass = |events: Vec<Event>| {
+                let mut got = None;
+                let mut out = ctx.run_ui(input((1100.0, 720.0), events), |ui| {
+                    got = Some(confirm_with_focus(ui.ctx(), "clear", &texts, focus));
+                });
+                out.textures_delta.clear();
+                got.unwrap()
+            };
+            pass(Vec::new());
+            pass(Vec::new());
+            assert_eq!(pass(enter()).answer, want, "{focus:?}");
+        }
     }
 
     /// Escape and a click outside the window cancel; `[Cancel]` `[primary]` at the right.

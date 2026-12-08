@@ -38,6 +38,7 @@ The parts, one line each:
 - `dialog::Dialog::show_plain`: the dialog frame without the bottom row, for changes that apply at
   once (e.g. settings); the title bar's close button and Escape close it.
 - `dialog::confirm`: a modal question with [Cancel] [primary]; Escape and a click outside cancel.
+  `dialog::confirm_with_focus` with `ConfirmFocus::Cancel` opens it with [Cancel] focused.
 - `tabs::tab_strip`: tabs with one mark each, cut with "…", scrolled by whole tabs.
 - `toggle_button::toggle_button`: a toolbar view state that is on or off; accent while on, always
   with a tooltip.
@@ -58,7 +59,8 @@ The parts, one line each:
 - `value::unbroken_value`, `value::fit_value`: identifiers, dates and addresses on one line, cut
   with "…", whole in a tooltip only when cut.
 - `value::fingerprint`: the first characters of a long fingerprint and a copy button.
-- `panel::SidePanel`: a resizable side panel that starts folded in a narrow window.
+- `panel::SidePanel`: a resizable side panel at the left (`show`) or the right (`show_right`)
+  that starts folded in a narrow window.
 - `fold::Fold`: a header with a lucide chevron that folds what is under it.
 - `path::path_label`: a path broken only after folder separators, with the file name on its own
   line.
@@ -146,6 +148,26 @@ The screen tests draw with the OS fonts. A Linux test PC needs the packages `fon
 Without a Korean font the Hangul tests fail rather than skip.
 
 ## Changes
+
+### 0.3.1
+
+No breaking changes: every 0.3.0 public item is unchanged.
+
+Added:
+
+- `SidePanel::show_right`: the side panel at the right of the window, mirrored (the hide chevron
+  points right, the show chevron left), for details of what is selected in the central panel.
+- `TEXT_DISPLAY` (56) and `TEXT_DISPLAY_SECONDARY` (36), and `DISPLAY_SIZES`: the key figure and
+  the state word of a screen built around a large number (U-28). No part uses them, and they are
+  not in `TEXT_SIZES`.
+- `dialog::confirm_with_focus` and `ConfirmFocus`: a confirmation window that opens with
+  [Cancel] focused, so Enter cancels a question whose action cannot be undone.
+
+Fixed:
+
+- `toolbar::toolbar`: a group measured for the first time is given the window's width instead of
+  no room, so a text field in it keeps the width it asks for (it measured one character wide and
+  kept that width).
 
 ### 0.3.0
 

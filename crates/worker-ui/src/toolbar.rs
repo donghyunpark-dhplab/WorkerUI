@@ -185,11 +185,13 @@ pub fn toolbar(
     rows
 }
 
-/// Draws a group in the size it had last frame and remembers its size now.
+/// Draws a group in the size it had last frame and remembers its size now. A group not measured
+/// yet gets the app window's width (that pass is discarded): given no room, a text field (which
+/// takes at most the room it is given) measured one character wide and kept that width.
 fn place_group(ui: &mut Ui, id: Id, draw: impl FnOnce(&mut Ui)) {
     let known: Option<Vec2> = ui.data(|d| d.get_temp(id));
     let inner = ui.allocate_ui_with_layout(
-        known.unwrap_or(Vec2::ZERO),
+        known.unwrap_or_else(|| Vec2::new(ui.ctx().content_rect().width(), 0.0)),
         Layout::left_to_right(Align::Center),
         draw,
     );
@@ -292,5 +294,32 @@ mod tests {
             screen.right() - right_end < 20.0,
             "{right_end} in {screen:?}"
         );
+    }
+
+    /// A text field in a group keeps the width it asks for, in either block: a group measured in
+    /// no room kept a field one character wide.
+    #[test]
+    fn a_field_in_a_group_keeps_its_width() {
+        let ctx = egui::Context::default();
+        crate::fonts::install(&ctx, None);
+        let mut text = String::new();
+        let mut fields = Vec::new();
+        for _ in 0..4 {
+            fields.clear();
+            let _ = run_frame(&ctx, |ui| {
+                toolbar(ui, "fields", &[false, false], &[false], |ui, block, i| {
+                    if i == 0 {
+                        let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(150.0));
+                        fields.push((block, r.rect.width()));
+                    } else {
+                        let _ = ui.button("Filter");
+                    }
+                });
+            });
+        }
+        assert_eq!(fields.len(), 2, "{fields:?}");
+        for (block, w) in &fields {
+            assert!(*w >= 150.0, "{block:?}: {w}");
+        }
     }
 }

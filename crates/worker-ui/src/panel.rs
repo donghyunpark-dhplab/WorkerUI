@@ -1,7 +1,8 @@
-//! The side panel at the left of the window. It can be dragged between a least and a largest
-//! width. In an app window narrower than [`SidePanel::fold_below`] it starts folded to a thin
-//! strip with a show button (lucide chevron-right); open, its head has the title and a hide button
-//! (chevron-left). What the user picks is kept while the window stays on the same side of that
+//! The side panel at the left ([`SidePanel::show`]) or the right ([`SidePanel::show_right`]) of
+//! the window. It can be dragged between a least and a largest width. In an app window narrower
+//! than [`SidePanel::fold_below`] it starts folded to a thin strip with a show button (a lucide
+//! chevron pointing into the window: chevron-right at the left, chevron-left at the right); open,
+//! its head has the title and a hide button (the chevron pointing out). What the user picks is kept while the window stays on the same side of that
 //! width. The product draws the panel's contents.
 
 use std::hash::Hash;
@@ -108,12 +109,36 @@ impl SidePanel {
         texts: &PanelTexts<'_>,
         add_contents: impl FnOnce(&mut Ui) -> R,
     ) -> PanelResponse<R> {
+        self.show_on(Side::Left, ui, id_salt, texts, add_contents)
+    }
+
+    /// [`SidePanel::show`] at the right of `ui` (draw it before the central panel): for details of
+    /// what is selected in the central panel. The hide button points right, the show button left.
+    pub fn show_right<R>(
+        &self,
+        ui: &mut Ui,
+        id_salt: impl Hash + std::fmt::Debug,
+        texts: &PanelTexts<'_>,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> PanelResponse<R> {
+        self.show_on(Side::Right, ui, id_salt, texts, add_contents)
+    }
+
+    fn show_on<R>(
+        &self,
+        side: Side,
+        ui: &mut Ui,
+        id_salt: impl Hash + std::fmt::Debug,
+        texts: &PanelTexts<'_>,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> PanelResponse<R> {
         let id = panel_id(id_salt);
         let fold_id = id.with("fold");
         let ctx = ui.ctx().clone();
         if self.is_open(&ctx, fold_id, ctx.content_rect().width()) {
             let mut hide = false;
-            let shown = egui::Panel::left(id.with("open"))
+            let shown = side
+                .panel(id.with("open"))
                 .resizable(true)
                 .default_size(self.default_width)
                 .size_range(self.min_width..=self.max_width)
@@ -121,7 +146,7 @@ impl SidePanel {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            hide = fold_button(ui, Icon::ChevronLeft, texts.hide).clicked();
+                            hide = fold_button(ui, side.hide_icon(), texts.hide).clicked();
                             ui.with_layout(
                                 egui::Layout::left_to_right(egui::Align::Center),
                                 |ui| {
@@ -147,13 +172,14 @@ impl SidePanel {
         } else {
             let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(FOLDED_MARGIN);
             let mut show = false;
-            let shown = egui::Panel::left(id.with("folded"))
+            let shown = side
+                .panel(id.with("folded"))
                 .resizable(false)
                 .frame(frame)
                 .exact_size(Self::folded_width(ui))
                 .show(ui, |ui| {
                     ui.add_space(4.0);
-                    show = fold_button(ui, Icon::ChevronRight, texts.show).clicked();
+                    show = fold_button(ui, side.show_icon(), texts.show).clicked();
                 });
             if show {
                 self.set_open(&ctx, fold_id, true);
@@ -163,6 +189,38 @@ impl SidePanel {
                 rect: shown.response.rect,
                 inner: None,
             }
+        }
+    }
+}
+
+/// The edge of the window a panel is at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+}
+
+impl Side {
+    fn panel(self, id: Id) -> egui::Panel {
+        match self {
+            Side::Left => egui::Panel::left(id),
+            Side::Right => egui::Panel::right(id),
+        }
+    }
+
+    /// The hide button's chevron, pointing out of the window.
+    fn hide_icon(self) -> Icon {
+        match self {
+            Side::Left => Icon::ChevronLeft,
+            Side::Right => Icon::ChevronRight,
+        }
+    }
+
+    /// The show button's chevron, pointing into the window.
+    fn show_icon(self) -> Icon {
+        match self {
+            Side::Left => Icon::ChevronRight,
+            Side::Right => Icon::ChevronLeft,
         }
     }
 }
@@ -365,5 +423,77 @@ mod tests {
         let (_, left) = settled(&ctx, 1200.0);
         assert!(left < 40.0, "kept hidden: {left}");
         assert!(panel.min_width < panel.default_width && panel.default_width < panel.max_width);
+    }
+
+    /// One pass with the panel at the right of an app window `w` wide: the output and the right
+    /// edge of the central panel.
+    fn right_frame(ctx: &Context, w: f32, events: Vec<Event>) -> (egui::FullOutput, f32) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w, 720.0))),
+            events,
+            ..Default::default()
+        };
+        let mut right = 0.0;
+        let mut out = ctx.run_ui(input, |ui| {
+            SidePanel::default().show_right(ui, "details", &TEXTS, |ui| {
+                ui.label("Statistics");
+            });
+            right = egui::CentralPanel::default()
+                .show(ui, |_| {})
+                .response
+                .rect
+                .right();
+        });
+        out.textures_delta.clear();
+        (out, right)
+    }
+
+    /// At the right the panel works as at the left, mirrored: open at the default width in a wide
+    /// window with the hide chevron pointing right, folded in a narrow one with the show chevron
+    /// pointing left; the show button opens it.
+    #[test]
+    fn a_panel_at_the_right_mirrors_the_left_one() {
+        let ctx = ctx();
+        let panel = SidePanel::default();
+        let settle = |w: f32| {
+            right_frame(&ctx, w, Vec::new());
+            right_frame(&ctx, w, Vec::new())
+        };
+        let (out, right) = settle(1100.0);
+        assert!(
+            (1100.0 - right - panel.default_width).abs() <= 1.0,
+            "open, default: {right}"
+        );
+        assert!(has_text(&out, "Statistics"));
+        assert_eq!(icons(&out), (vec![Icon::ChevronRight.char()], false));
+
+        let (out, right) = settle(720.0);
+        assert!(720.0 - right < 40.0, "folded: {right}");
+        assert!(!has_text(&out, "Statistics"));
+        assert_eq!(icons(&out), (vec![Icon::ChevronLeft.char()], false));
+
+        let p = button(&out, TEXTS.show).expect("show button");
+        assert!(p.x > right, "the strip is at the right: {p:?}");
+        for pressed in [true, false] {
+            right_frame(
+                &ctx,
+                720.0,
+                vec![
+                    Event::PointerMoved(p),
+                    Event::PointerButton {
+                        pos: p,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        let (out, right) = settle(720.0);
+        assert!(
+            (720.0 - right - panel.default_width).abs() <= 1.0,
+            "shown: {right}"
+        );
+        assert!(has_text(&out, "Statistics"));
     }
 }
