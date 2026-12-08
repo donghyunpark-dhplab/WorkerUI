@@ -147,6 +147,15 @@ Without a Korean font the Hangul tests fail rather than skip.
 
 ## Changes
 
+### 0.2.1
+
+Changed defaults:
+
+- `theme::apply` gives both themes solid scroll bars (`egui::style::ScrollStyle::solid()`): a
+  bar takes its own room and is always drawn while the content overflows, so a screen shows that
+  there is more to scroll to. egui's default bars float over the content and show only under the
+  mouse. Without overflow there is still no bar.
+
 ### 0.2.0
 
 Breaking changes:

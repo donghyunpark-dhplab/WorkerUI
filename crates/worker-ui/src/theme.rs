@@ -252,7 +252,7 @@ fn visuals(v: &mut Visuals, accent: Accent) {
 }
 
 /// Sets the dark, light or system theme, keeps `accent` for the parts, and gives both themes the
-/// accent, the text sizes and the widget shape.
+/// accent, the text sizes, the widget shape and the scroll bars.
 pub fn apply(ctx: &Context, preference: ThemePreference, accent: Accent) {
     ctx.set_theme(preference);
     set_accent(ctx, accent);
@@ -260,8 +260,17 @@ pub fn apply(ctx: &Context, preference: ThemePreference, accent: Accent) {
         ctx.style_mut_of(t, |style| {
             text_styles(style);
             visuals(&mut style.visuals, accent);
+            scroll_bars(style);
         });
     }
+}
+
+/// Scroll bars take their own room and are always drawn while the content overflows, so a
+/// screen shows that there is more to scroll to (a dialog body, a table wider than the window).
+/// egui's default bars float over the content and show only under the mouse. Without overflow
+/// there is no bar (scroll areas keep egui's `VisibleWhenNeeded`).
+fn scroll_bars(style: &mut egui::Style) {
+    style.spacing.scroll = egui::style::ScrollStyle::solid();
 }
 
 /// A stand-in for a product's accent in the crate's own tests (a blue).
@@ -289,6 +298,20 @@ pub(crate) const TEST_ACCENT: Accent = Accent {
 mod tests {
     use super::*;
     use crate::test_support::contrast_ratio as contrast;
+
+    #[test]
+    fn scroll_bars_take_room_in_both_themes() {
+        let ctx = egui::Context::default();
+        apply(&ctx, ThemePreference::System, TEST_ACCENT);
+        for t in [egui::Theme::Dark, egui::Theme::Light] {
+            let scroll = ctx.style_of(t).spacing.scroll;
+            assert!(
+                !scroll.floating,
+                "{t:?}: floating scroll bars show only under the mouse"
+            );
+            assert!(scroll.bar_width > 0.0, "{t:?}");
+        }
+    }
 
     #[test]
     fn apply_sets_the_theme_and_accent() {
