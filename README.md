@@ -147,6 +147,14 @@ Without a Korean font the Hangul tests fail rather than skip.
 
 ## Changes
 
+### 0.2.2
+
+Changed defaults:
+
+- An off toggle button looks like a secondary button: the same fill and the same border at rest
+  (the theme's input border, at least 3:1 against the panel), where it used to show only its
+  text. An on toggle button is unchanged.
+
 ### 0.2.1
 
 Changed defaults:

@@ -4,9 +4,10 @@
 //!
 //! - It is a button with an optional icon and a text. While on, it has the accent fill and the
 //!   accent text ([`Accent::fill`], [`Accent::text`]), and the accent hover fill
-//!   ([`Accent::hover`]) under the mouse: the same fills as a chosen segment cell. While off, no
-//!   fill and no border at rest, and egui's hover frame under the mouse. A blocked one is drawn
-//!   dimmed.
+//!   ([`Accent::hover`]) under the mouse: the same fills as a chosen segment cell. While off, it
+//!   looks like a secondary button (egui's own `ui.button`): the same fill and the same border
+//!   at rest (the theme's input border), and egui's hover frame under the mouse. A blocked one
+//!   is drawn dimmed.
 //! - It is as tall as the other buttons of a toolbar: egui's text button, the primary button and
 //!   the icon-only button.
 //! - The icon, the crate's [`Icon`](crate::icons::Icon) or a product's own ([`IconGlyph`]), is
@@ -17,7 +18,7 @@
 //! - The caller keeps the state: the button returns its response, and a click (`clicked()`) asks
 //!   for the other state.
 //!
-//! UI rules: SEG-5 (toolbar view states are toggle buttons, not switches or segments; on is
+//! UI rules: BTN-1 (an off toggle button is a secondary button, not bare text), SEG-5 (toolbar view states are toggle buttons, not switches or segments; on is
 //! `Accent.fill` with `Accent.text`, `Accent.hover` under the mouse, the fill of a chosen segment
 //! cell; decision U-37 shares the part across the series), BTN-5 (decision U-32: every toolbar
 //! button has a tooltip), BTN-4 (a blocked button says why in its tooltip).
@@ -97,7 +98,10 @@ pub fn toggle_button(ui: &mut Ui, button: ToggleButton<'_>) -> Response {
                 pal.accent_fill
             };
             selection.stroke.color = pal.accent_text;
-            ui.add_enabled(enabled, egui::Button::selectable(button.on, label))
+            // Off, it keeps the frame of a secondary button at rest (egui hides it for a
+            // selectable button that is not selected).
+            let widget = egui::Button::selectable(button.on, label).frame_when_inactive(true);
+            ui.add_enabled(enabled, widget)
         })
         .inner;
     // The name is the text alone, without the icon's glyph.
@@ -207,13 +211,15 @@ mod tests {
             let ctx = ctx(theme);
             for on in [true, false] {
                 for (i, sample) in samples(on).into_iter().enumerate() {
-                    let mut got = (Rect::NOTHING, None, Color32::TRANSPARENT);
+                    let mut got = (Rect::NOTHING, None, Color32::TRANSPARENT, None);
                     let out = run_out(&ctx, Vec::new(), |ui| {
                         let rect = toggle_button(ui, sample).rect;
-                        let rest = ui.visuals().widgets.inactive.text_color();
-                        got = (rect, Some(theme::palette_of(ui)), rest);
+                        let w = &ui.visuals().widgets.inactive;
+                        let rest = (w.text_color(), w.weak_bg_fill, w.bg_stroke);
+                        got = (rect, Some(theme::palette_of(ui)), rest.0, Some(rest));
                     });
-                    let (rect, pal, rest_text) = got;
+                    let (rect, pal, rest_text, rest) = got;
+                    let (_, rest_fill, rest_stroke) = rest.unwrap();
                     let pal = pal.unwrap();
                     let all = shapes(&out);
                     let framed: Vec<_> = all
@@ -256,11 +262,13 @@ mod tests {
                             assert_eq!(*c, pal.accent_text, "{theme:?} {i}");
                         }
                     } else {
-                        assert!(fills.is_empty(), "{theme:?} {i}: {framed:?}");
-                        let border = framed
+                        assert_eq!(fills, [rest_fill], "{theme:?} {i}: {framed:?}");
+                        let border: Vec<_> = framed
                             .iter()
-                            .any(|r| r.stroke.width > 0.0 && r.stroke.color.a() > 0);
-                        assert!(!border, "{theme:?} {i}: {framed:?}");
+                            .filter(|r| r.stroke.width > 0.0 && r.stroke.color.a() > 0)
+                            .map(|r| r.stroke)
+                            .collect();
+                        assert_eq!(border, [rest_stroke], "{theme:?} {i}: {framed:?}");
                         for c in &colors {
                             assert_eq!(*c, rest_text, "{theme:?} {i}");
                             assert_ne!(*c, pal.accent_text, "{theme:?} {i}");
@@ -268,6 +276,53 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// An off toggle button is drawn like the secondary button (`ui.button`) beside it: the same
+    /// fill and the same border, and the border stands out from the panel by 3:1 or more in both
+    /// themes (WCAG 2.1, 1.4.11).
+    #[test]
+    fn an_off_toggle_button_looks_like_a_secondary_button() {
+        use crate::test_support::contrast_ratio;
+        for theme in [ThemePreference::Light, ThemePreference::Dark] {
+            let ctx = ctx(theme);
+            let mut rects = (Rect::NOTHING, Rect::NOTHING);
+            let mut panel = Color32::TRANSPARENT;
+            let out = run_out(&ctx, Vec::new(), |ui| {
+                ui.horizontal(|ui| {
+                    let a = toggle_button(ui, ToggleButton::new(false, "Pause", "Stop."));
+                    let b = ui.button("Clear");
+                    rects = (a.rect, b.rect);
+                });
+                panel = ui.visuals().panel_fill;
+            });
+            let look = |rect: Rect| -> (Vec<Color32>, Vec<egui::Stroke>) {
+                let rs: Vec<_> = shapes(&out)
+                    .into_iter()
+                    .filter_map(|s| match s {
+                        egui::Shape::Rect(r) if rect.expand(1.0).contains_rect(r.rect) => Some(r),
+                        _ => None,
+                    })
+                    .collect();
+                (
+                    rs.iter().map(|r| r.fill).filter(|f| f.a() > 0).collect(),
+                    rs.iter()
+                        .map(|r| r.stroke)
+                        .filter(|s| s.width > 0.0 && s.color.a() > 0)
+                        .collect(),
+                )
+            };
+            let (toggle, secondary) = (look(rects.0), look(rects.1));
+            assert_eq!(toggle.0.len(), 1, "{theme:?}: {toggle:?}");
+            assert_eq!(toggle.1.len(), 1, "{theme:?}: {toggle:?}");
+            assert_eq!(toggle, secondary, "{theme:?}");
+            let ratio = contrast_ratio(toggle.1[0].color, panel);
+            assert!(
+                ratio >= 3.0,
+                "{theme:?}: border {ratio:.3} against the panel"
+            );
+            println!("{theme:?} border contrast {ratio:.3}");
         }
     }
 
