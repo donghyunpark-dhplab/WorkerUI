@@ -147,6 +147,30 @@ Without a Korean font the Hangul tests fail rather than skip.
 
 ## Changes
 
+### 0.3.0
+
+No breaking changes: every 0.2.x public item is unchanged, so a product on 0.2.x builds with
+0.3.0 as it is (checked with RouteWorker 0.4.0 and SockWorker 0.2.0 on Windows and Linux).
+
+Added parts:
+
+- `about`: the about window the products share (`About`, `AboutTexts`), its head centred: optional app icon,
+  version, description, the company logo for the theme and a facts grid the product fills. Also
+  `COMPANY_LOGO_PNG`, `COMPANY_LOGO_ON_DARK_PNG`, `company_logo_png`, `company_logo`,
+  `notices_candidates`, `open_file` and `third_party_row`. The crate holds no wording. New
+  dependency: `png` 0.18 (decoding the logo); the example `about` needs `eframe` (dev-dependency).
+- `SidePanel::is_open_for`: whether the panel shown with an id salt is open in an app window of a
+  given width (its fold state, public).
+- `SidePanel::folded_width`: the width of the folded panel's strip.
+- `SEGMENT_SIDE_PADDING`: the least room between a segment cell's widest label and the cell's
+  left and right borders (SEG-3).
+
+Changed defaults:
+
+- A segment cell keeps at least 8 pixels (`SEGMENT_SIDE_PADDING`) between its widest label and its
+  left and right borders; the theme's button padding left only 3 to 4 pixels beside a mark at the
+  end of the label.
+
 ### 0.2.2
 
 Changed defaults:

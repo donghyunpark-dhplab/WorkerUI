@@ -108,6 +108,11 @@ pub fn segmented<T: PartialEq + Copy>(
     segmented_grid(ui, id_salt, current, choices, choices.len(), None)
 }
 
+/// Least room between a segment cell's widest label (with its mark, e.g. ⚠) and the cell's left
+/// and right borders: the theme's button padding left only 3 to 4 pixels beside a mark at the end
+/// of the widest label (SEG-3).
+pub const SEGMENT_SIDE_PADDING: f32 = 8.0;
+
 /// [`segmented`] in rows of `columns` cells (e.g. eight kinds in 4 × 2). `cell_width`: a fixed
 /// cell width (e.g. to fill a window's width); None = the widest choice. A cell is never narrower
 /// than its widest choice, and cells are whole points wide. With a fixed cell width the grid is
@@ -159,7 +164,7 @@ pub fn segmented_grid<T: PartialEq + Copy>(
         .iter()
         .map(|(icon, text)| icon.as_ref().map_or(0.0, |g| g.size().x + icon_gap) + text.size().x)
         .fold(0.0, f32::max)
-        + 2.0 * pad.x;
+        + 2.0 * pad.x.max(SEGMENT_SIDE_PADDING);
     let cell_w = cell_width.unwrap_or(0.0).max(widest).ceil();
     let tallest = galleys
         .iter()
@@ -1049,6 +1054,40 @@ mod tests {
             assert_eq!(current, Pick::C);
             assert_eq!(changes, 1);
         }
+    }
+
+    /// The widest label (with its mark at the end) is at least `SEGMENT_SIDE_PADDING` from the
+    /// cell's left and right borders (SEG-3; it used to be 3 to 4 pixels).
+    #[test]
+    fn the_widest_segment_label_keeps_its_side_padding() {
+        let ctx = ctx(ThemePreference::Light);
+        let mut current = Pick::A;
+        let list = [
+            Choice::new(Pick::A, "TCP"),
+            Choice::new(Pick::B, "Packet capture \u{26a0}"),
+        ];
+        let mut cells = Vec::new();
+        let out = run_out(&ctx, Vec::new(), |ui| {
+            cells = segmented(ui, "pick", &mut current, &list).cells;
+        });
+        let text = shapes(&out)
+            .into_iter()
+            .find_map(|s| match s {
+                egui::Shape::Text(t) if t.galley.text() == "Packet capture \u{26a0}" => {
+                    Some(laid_out(&t))
+                }
+                _ => None,
+            })
+            .expect("the widest label");
+        let cell = cells[1];
+        assert!(
+            text.left() - cell.left() >= SEGMENT_SIDE_PADDING - 0.5,
+            "{text:?} in {cell:?}"
+        );
+        assert!(
+            cell.right() - text.right() >= SEGMENT_SIDE_PADDING - 0.5,
+            "{text:?} in {cell:?}"
+        );
     }
 
     #[test]

@@ -75,6 +75,25 @@ impl SidePanel {
         }
     }
 
+    /// Whether the panel shown with `id_salt` (the same value passed to [`SidePanel::show`]) is
+    /// open in an app window `window_w` wide. Lets a screen without the panel lay itself out like
+    /// one with it (for example the rows of a toolbar), without knowing the panel's ids.
+    pub fn is_open_for(
+        &self,
+        ctx: &Context,
+        id_salt: impl Hash + std::fmt::Debug,
+        window_w: f32,
+    ) -> bool {
+        self.is_open(ctx, fold_id(id_salt), window_w)
+    }
+
+    /// The width the folded strip takes in `ui`: the show button and the strip's inner margin on
+    /// both sides, and 1 more. The open panel's width is the user's; it is the `rect` of
+    /// [`PanelResponse`].
+    pub fn folded_width(ui: &Ui) -> f32 {
+        fold_button_width(ui) + 2.0 * f32::from(FOLDED_MARGIN) + 1.0
+    }
+
     fn set_open(&self, ctx: &Context, id: Id, open: bool) {
         let narrow = self.is_narrow(ctx.content_rect().width());
         ctx.data_mut(|d| d.insert_temp(id, Fold { open, narrow }));
@@ -89,7 +108,7 @@ impl SidePanel {
         texts: &PanelTexts<'_>,
         add_contents: impl FnOnce(&mut Ui) -> R,
     ) -> PanelResponse<R> {
-        let id = Id::unique(("worker-ui-panel", id_salt));
+        let id = panel_id(id_salt);
         let fold_id = id.with("fold");
         let ctx = ui.ctx().clone();
         if self.is_open(&ctx, fold_id, ctx.content_rect().width()) {
@@ -126,14 +145,12 @@ impl SidePanel {
                 inner: Some(shown.inner),
             }
         } else {
-            let margin = 4;
-            let button_w = fold_button_width(ui);
-            let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(margin);
+            let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(FOLDED_MARGIN);
             let mut show = false;
             let shown = egui::Panel::left(id.with("folded"))
                 .resizable(false)
                 .frame(frame)
-                .exact_size(button_w + 2.0 * f32::from(margin) + 1.0)
+                .exact_size(Self::folded_width(ui))
                 .show(ui, |ui| {
                     ui.add_space(4.0);
                     show = fold_button(ui, Icon::ChevronRight, texts.show).clicked();
@@ -148,6 +165,19 @@ impl SidePanel {
             }
         }
     }
+}
+
+/// The inner margin of the folded strip, on each side.
+const FOLDED_MARGIN: i8 = 4;
+
+/// The id of the panel shown with `id_salt`.
+fn panel_id(id_salt: impl Hash + std::fmt::Debug) -> Id {
+    Id::unique(("worker-ui-panel", id_salt))
+}
+
+/// The id under which the user's fold pick of the panel shown with `id_salt` is kept.
+fn fold_id(id_salt: impl Hash + std::fmt::Debug) -> Id {
+    panel_id(id_salt).with("fold")
 }
 
 /// The hide or show button: an icon-only button with the chevron.
@@ -271,6 +301,32 @@ mod tests {
             }
         }
         (glyphs, polygon)
+    }
+
+    /// `is_open_for` answers for the panel shown with the same id salt, and `folded_width` is
+    /// the width the folded strip takes (a screen without the panel can lay out like one with it).
+    #[test]
+    fn the_fold_state_and_the_folded_width_are_public() {
+        let ctx = ctx();
+        let panel = SidePanel::default();
+        settled(&ctx, 1100.0);
+        assert!(panel.is_open_for(&ctx, "conns", 1100.0));
+        let (out, left) = settled(&ctx, 720.0);
+        assert!(!panel.is_open_for(&ctx, "conns", 720.0));
+        // Measured in another context, so this one keeps its pointer state for the click below.
+        let mut folded = 0.0;
+        let mut measured = super::tests::ctx().run_ui(egui::RawInput::default(), |ui| {
+            folded = SidePanel::folded_width(ui);
+        });
+        measured.textures_delta.clear();
+        assert!((left - folded).abs() <= 1.0, "strip {left} vs {folded}");
+        // The user's pick: shown at 720 and asked for at 720.
+        let p = button(&out, TEXTS.show).expect("show button");
+        let (_, shown) = click(&ctx, 720.0, p);
+        assert!(shown > panel.min_width, "shown after the click: {shown}");
+        assert!(panel.is_open_for(&ctx, "conns", 720.0));
+        // Another salt is another panel.
+        assert!(!panel.is_open_for(&ctx, "other", 720.0));
     }
 
     /// Open at the default width in a wide window, folded in a narrow one; the user's pick is

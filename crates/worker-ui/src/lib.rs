@@ -11,6 +11,7 @@
 //! - [`widgets`]: segment control, buttons, form grid with a unit column, read-only facts
 //!   grid, check box with dependents, notice band, state colours and dots.
 //! - [`dialog`]: the dialog window frame and the confirmation window.
+//! - [`about`]: the about window (app icon, version, description, company logo, facts grid).
 //! - [`tabs`]: the tab strip.
 //! - [`toggle_button`]: the toolbar toggle button.
 //! - [`toolbar`]: a toolbar that wraps by groups.
@@ -28,6 +29,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod about;
 pub mod dialog;
 pub mod fold;
 pub mod fonts;
