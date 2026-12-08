@@ -24,6 +24,7 @@
 
 use std::hash::Hash;
 
+use egui::emath::GuiRounding as _;
 use egui::{
     Align, Color32, CornerRadius, InnerResponse, Layout, Rect, Response, RichText, Sense, Stroke,
     StrokeKind, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText, vec2,
@@ -309,16 +310,35 @@ pub fn primary_button(ui: &mut Ui, blocked: Option<&str>, text: impl Into<Widget
 
 /// A button that shows only an icon: no background or border at rest, the hover background under
 /// the mouse. The tooltip is also its accessible name (in place of the icon's glyph), so it is
-/// required.
+/// required. It is at least as tall as egui makes a button with one line of text (the row height
+/// of the button text plus the button padding, at least `interact_size.y`), so the buttons of a
+/// toolbar are one height.
 pub fn icon_only_button(ui: &mut Ui, icon: impl IconGlyph, size: f32, tooltip: &str) -> Response {
     let side = size + 2.0 * ui.spacing().button_padding.y;
     let button = egui::Button::new(icon_text(icon, size))
         .frame_when_inactive(false)
-        .min_size(vec2(side, side));
+        .min_size(vec2(side, side.max(text_button_height(ui))));
     let response = ui.add(button).on_hover_text(tooltip);
     let enabled = response.enabled();
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, tooltip));
     response
+}
+
+/// The height egui gives a button with one line of text: the row height of the button text,
+/// rounded as egui lays out a row (to a physical pixel, then to egui's GUI rounding of 1/32 point,
+/// so at a pixel scale like 1.25 it can be a little off the pixel grid), plus the vertical button
+/// padding (whole points, as egui's frame margin) above and below; at least `interact_size.y`. It
+/// follows the fonts of the OS and the product's spacing. The crate's theme gives the body and the
+/// button text one size, so a plain text button and an
+/// [`icon_label`](crate::icons::icon_label) button are this tall.
+fn text_button_height(ui: &Ui) -> f32 {
+    let ppp = ui.pixels_per_point();
+    let row = ui
+        .text_style_height(&TextStyle::Button)
+        .round_to_pixels(ppp)
+        .round_ui();
+    let pad = ui.spacing().button_padding.y.round();
+    (row + 2.0 * pad).max(ui.spacing().interact_size.y)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1399,6 +1419,45 @@ mod tests {
             size = r.rect.size();
         });
         assert!(size.x >= 15.0 && size.y >= 15.0, "{size:?}");
+    }
+
+    /// An icon-only button (small and medium icon) is as tall as egui's text buttons, Latin or
+    /// Hangul, with or without an icon, whatever the minimum widget height (egui's 20, or a
+    /// product's 22) and the pixel scale; and that height is exactly `text_button_height`. At
+    /// scales like 1.25 and 1.5 the text row rounded to a pixel is off egui's 1/32 point grid, so
+    /// these cases check that the height follows egui's rounding of the row.
+    #[test]
+    fn an_icon_only_button_is_as_tall_as_a_text_button() {
+        for theme in [ThemePreference::Light, ThemePreference::Dark] {
+            for interact_y in [20.0, 22.0] {
+                for ppp in [1.0, 1.25, 1.5, 2.0] {
+                    let ctx = ctx(theme);
+                    ctx.all_styles_mut(|s| s.spacing.interact_size.y = interact_y);
+                    ctx.set_pixels_per_point(ppp);
+                    let (mut texts, mut icons, mut want) = (Vec::new(), Vec::new(), 0.0);
+                    run(&ctx, Vec::new(), |ui| {
+                        texts.clear();
+                        icons.clear();
+                        ui.horizontal(|ui| {
+                            texts.push(ui.button("Clear").rect.height());
+                            texts.push(ui.button("지우기").rect.height());
+                            let job = crate::icons::icon_label(ui, Icon::FolderOpen, 13.0, "저장");
+                            texts.push(ui.button(job).rect.height());
+                            texts.push(primary_button(ui, None, "Connect").rect.height());
+                            for size in [ICON_SMALL, crate::icons::ICON_MEDIUM] {
+                                let r = icon_only_button(ui, Icon::X, size, "Close");
+                                icons.push(r.rect.height());
+                            }
+                        });
+                        want = text_button_height(ui);
+                    });
+                    let case = format!("{theme:?} {interact_y} {ppp}");
+                    for h in texts.iter().chain(&icons) {
+                        assert!(*h == want, "{case}: {texts:?} {icons:?}, want {want}");
+                    }
+                }
+            }
+        }
     }
 
     /// At rest an icon-only button has no background and no border: only its glyph is drawn.

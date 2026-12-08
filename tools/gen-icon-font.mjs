@@ -83,10 +83,16 @@ const OUT_TTF = path.resolve(ROOT, CONFIG.font);
 const OUT_RS = path.resolve(ROOT, CONFIG.table);
 const LICENSE_FILE = path.resolve(ROOT, CONFIG.licence);
 const ICONS = CONFIG.icons;
+/**
+ * The crate's own table: its Icon is public API of worker-ui, so the enum is #[non_exhaustive] and
+ * Icon::ALL is a slice, and adding an icon does not break the products that use it. A product's
+ * table keeps the plain enum and the array.
+ */
+const CRATE_TABLE = CONFIG_FILE === CRATE_CONFIG;
 /** The command line written into the table's header. */
 const REGEN =
-  CONFIG_FILE === CRATE_CONFIG
-    ? "node tools/gen-icon-font.mjs --source <lucide-static package folder>"
+  CRATE_TABLE
+    ?"node tools/gen-icon-font.mjs --source <lucide-static package folder>"
     : `node <WorkerUI clone>/tools/gen-icon-font.mjs --config ${path.basename(CONFIG_FILE)} --source <lucide-static package folder>`;
 
 function loadConfig(file) {
@@ -402,13 +408,22 @@ function buildRust(entries, fontSha, fontLen) {
   for (const e of entries) L.push(`//   ${e.rust} = ${e.lucide} U+${hex4(e.cp)}`);
   L.push("");
   L.push("/// Lucide icons in the embedded subset font.");
+  if (CRATE_TABLE) {
+    L.push("///");
+    L.push("/// More icons may come in a later version: match with a wildcard arm, and list them with");
+    L.push("/// [`Icon::ALL`].");
+  }
   L.push("#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]");
+  if (CRATE_TABLE) L.push("#[non_exhaustive]");
   L.push("pub enum Icon {");
   for (const e of entries) L.push(`    ${e.rust},`);
   L.push("}");
   L.push("");
   L.push("impl Icon {");
-  L.push(`    pub const ALL: [Icon; ${entries.length}] = [`);
+  if (CRATE_TABLE) {
+    L.push("    /// Every icon, in codepoint order.");
+    L.push("    pub const ALL: &[Icon] = &[");
+  } else L.push(`    pub const ALL: [Icon; ${entries.length}] = [`);
   for (const e of entries) L.push(`        Icon::${e.rust},`);
   L.push("    ];");
   L.push("");

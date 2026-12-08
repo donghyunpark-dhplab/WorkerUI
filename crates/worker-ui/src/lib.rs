@@ -12,12 +12,14 @@
 //!   grid, check box with dependents, notice band, state colours and dots.
 //! - [`dialog`]: the dialog window frame and the confirmation window.
 //! - [`tabs`]: the tab strip.
+//! - [`toggle_button`]: the toolbar toggle button.
 //! - [`toolbar`]: a toolbar that wraps by groups.
 //! - [`status_bar`]: the status bar line.
 //! - [`table`]: column headings and widths of a table.
 //! - [`panel`]: the side panel that folds in a narrow window.
 //! - [`fold`]: a header with a chevron that folds what is under it.
 //! - [`path`]: file paths broken only after folder separators.
+//! - [`value`]: values never broken inside a word (identifiers, dates, fingerprints, addresses).
 //! - [`toast`]: short messages stacked in a corner of the window.
 //! - `test_support` (feature `test-support`): run one egui pass without a window, and checks a
 //!   product runs with its own values.
@@ -39,7 +41,9 @@ pub mod tabs;
 pub mod test_support;
 pub mod theme;
 pub mod toast;
+pub mod toggle_button;
 pub mod toolbar;
+pub mod value;
 pub mod widgets;
 
 #[cfg(test)]

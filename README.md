@@ -12,7 +12,9 @@ product:
 - `fonts`: the OS fonts (egui's built-in fonts stay off) and the lucide icon subset.
 - `icons`: lucide icons in four sizes.
 - `test_support` (feature `test-support`): run one egui pass without a window, for screen tests,
-  and check a product's lucide subset and the hue of its accent.
+  and check a product's lucide subset and the hue of its accent. Also the WCAG contrast of two
+  colours (`contrast_ratio`) and a check of a product table's headings and column gaps
+  (`assert_table_columns`).
 
 The parts, one line each:
 
@@ -37,11 +39,25 @@ The parts, one line each:
   once (e.g. settings); the title bar's close button and Escape close it.
 - `dialog::confirm`: a modal question with [Cancel] [primary]; Escape and a click outside cancel.
 - `tabs::tab_strip`: tabs with one mark each, cut with "…", scrolled by whole tabs.
+- `toggle_button::toggle_button`: a toolbar view state that is on or off; accent while on, always
+  with a tooltip.
 - `toolbar::toolbar`: a toolbar that wraps by groups and leaves no group alone on a row.
 - `status_bar::status_bar`, `status_bar::status_line`: parts joined with " · " and cut with "…",
   and a word at the right.
 - `table::Columns`, `table::ColumnHeadings`: column widths from the values and small headings
   aligned like them.
+- `table::COLUMN_GAP`, `table::Columns::with_default_gap`, `table::shown_value_width`: columns 14
+  apart, from the end of the widest text to the next column's text, as wide as the values shown
+  up to an upper end.
+- `table::BuilderColumns`: the first column widths and the column spacing that keep an
+  `egui_extras::TableBuilder` table's texts 14 apart.
+- `table::ColumnHeadings::new_sortable`: headings that sort the table on a click, with an arrow
+  for the direction; `ColumnHeadings::cell` draws one in a table cell.
+- `table::RowSelection`, `table::paint_selected_row`: a selected row's faint accent background
+  and the accent bar at its left; the text colours stay.
+- `value::unbroken_value`, `value::fit_value`: identifiers, dates and addresses on one line, cut
+  with "…", whole in a tooltip only when cut.
+- `value::fingerprint`: the first characters of a long fingerprint and a copy button.
 - `panel::SidePanel`: a resizable side panel that starts folded in a narrow window.
 - `fold::Fold`: a header with a lucide chevron that folds what is under it.
 - `path::path_label`: a path broken only after folder separators, with the file name on its own
@@ -128,6 +144,39 @@ cargo test --locked --workspace --all-features
 The screen tests draw with the OS fonts. A Linux test PC needs the packages `fonts-noto-cjk` and
 `fonts-dejavu-core`; on Windows the system fonts (Segoe UI, Malgun Gothic, Consolas) are used.
 Without a Korean font the Hangul tests fail rather than skip.
+
+## Changes
+
+### 0.2.0
+
+Breaking changes:
+
+- `icons::Icon` is `#[non_exhaustive]`: a `match` on it outside the crate needs a wildcard arm.
+  Icons added later then break no product.
+- `icons::Icon::ALL` is a slice, `&'static [Icon]`, no longer an array of a fixed length.
+- Three icons more in the crate's subset: `Icon::ArrowUp` and `Icon::ArrowDown` (the arrow of a
+  heading that sorts a table) and `Icon::Copy` (the copy button of a fingerprint).
+
+Changed defaults:
+
+- `theme::Accent::default()`, used when the product gives no accent: its faint tint (`soft`) and
+  its hover fill (`hover`) are no longer egui's selection fill. They are that fill mixed towards
+  the panel background: the tint mostly, so that a selected row stays faint (COL-2), and the hover
+  fill a little.
+- `widgets::icon_only_button` is as tall as a text button (1 px taller than before), so the
+  buttons of a toolbar line up.
+
+Added parts:
+
+- Tables: `table::COLUMN_GAP`, `table::Columns::with_default_gap`, `table::shown_value_width`,
+  `table::BuilderColumns` for `egui_extras::TableBuilder`, `table::RowSelection` and
+  `table::paint_selected_row` for a selected row, and headings that sort the table
+  (`table::ColumnHeadings::new_sortable`, `table::SortOrder`).
+- `value`: values that never break inside a word (`value::unbroken_value`, `value::fit_value`,
+  `value::fingerprint`).
+- `toggle_button`: the toolbar toggle button (`toggle_button::toggle_button`).
+- `test_support` helpers: `test_support::contrast_ratio`, and `test_support::assert_table_columns`
+  with `test_support::DrawnColumn` to check a product table's headings and column gaps.
 
 ## Licence
 

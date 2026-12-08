@@ -1,6 +1,6 @@
 [package]
 name = "worker-ui"
-version = "0.1.0"
+version = "0.2.0"
 description = "Shared egui UI parts of the DHPLab Worker series (not a general-purpose library)"
 edition.workspace = true
 rust-version.workspace = true

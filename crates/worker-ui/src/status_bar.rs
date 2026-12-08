@@ -138,7 +138,7 @@ pub fn status_line<S: AsRef<str>>(ui: &mut Ui, dot: Option<StateColor>, parts: &
 /// characters, the last part left out), `ellipsis` the width of "…". Up to the end of the last
 /// part that leaves room for "…"; when none does, as many characters as do, less the separator or
 /// the spaces they would end in. `None` when the whole line fits.
-fn cut_status(
+pub(crate) fn cut_status(
     chars: &[char],
     ends: &[f32],
     part_ends: &[usize],

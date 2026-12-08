@@ -12,11 +12,13 @@ use crate::icons::{ICON_MEDIUM, ICON_SIZES, ICON_SMALL, Icon, icon_label};
 use crate::panel::{PanelTexts, SidePanel};
 use crate::path::{PathText, path_label};
 use crate::status_bar::{StatusRight, status_bar, status_line};
-use crate::table::{Column, ColumnHeadings, Columns, value_width};
+use crate::table::{Column, ColumnHeadings, Columns, SortOrder, paint_selected_row, value_width};
 use crate::tabs::{TAB_MAX_WIDTH, Tab, tab_strip};
 use crate::theme::{self, TEST_ACCENT, TEXT_SIZES};
 use crate::toast::{ToastLevel, ToastTexts, Toasts};
+use crate::toggle_button::{ToggleButton, toggle_button};
 use crate::toolbar::toolbar;
+use crate::value::{fingerprint, unbroken_value};
 use crate::widgets::{
     Choice, FactsGrid, FormGrid, NoticeKind, StateColor, checkbox_group, icon_only_button,
     notice_band, paint_dot, primary_button, segmented, segmented_grid, term_label, text_input,
@@ -53,6 +55,18 @@ fn all_parts(ui: &mut Ui) {
     tab_strip(ui, "tabs", &tabs, Some(0), TAB_MAX_WIDTH, "Close");
     toolbar(ui, "bar", &[false, true], &[false], |ui, block, i| {
         let _ = ui.button(format!("{block:?} {i}"));
+    });
+    // Toggle buttons, on and off, with and without an icon.
+    ui.horizontal(|ui| {
+        toggle_button(
+            ui,
+            ToggleButton::new(true, "Auto-scroll", "Follow new lines").icon(Icon::ChevronDown),
+        );
+        toggle_button(
+            ui,
+            ToggleButton::new(false, "Filter", "Hide the other rows").icon(Icon::Info),
+        );
+        toggle_button(ui, ToggleButton::new(false, "Pause", "Pause the log"));
     });
     segmented(ui, "seg", &mut pick, &choices);
     segmented_grid(ui, "grid", &mut pick, &choices, 2, Some(80.0));
@@ -137,6 +151,43 @@ fn all_parts(ui: &mut Ui) {
     );
     let (_, row) = ui.allocate_space(vec2(300.0, heads.height()));
     heads.paint(ui, row, &cols);
+    // Headings that sort, sorted up and down, and a selected row.
+    let sort_heads = ColumnHeadings::new_sortable(ui, &["Destination", "Metric"], &[true, true]);
+    let widths = sort_heads.widths();
+    let sort_cols = Columns::with_default_gap(
+        6.0,
+        &[
+            Column {
+                value_width: value_width(ui, "192.168.100.0/24", egui::TextStyle::Monospace),
+                heading_width: widths[0],
+                align: Align::Min,
+            },
+            Column {
+                value_width: value_width(ui, "9999", egui::TextStyle::Body),
+                heading_width: widths[1],
+                align: Align::Max,
+            },
+        ],
+    );
+    for (salt, order) in [
+        ("up", SortOrder::new(0, true)),
+        ("down", SortOrder::new(1, false)),
+    ] {
+        let (_, row) = ui.allocate_space(vec2(300.0, sort_heads.height()));
+        let mut order = order;
+        sort_heads.paint_sortable(ui, salt, row, &sort_cols, &mut order);
+    }
+    let (_, selected) = ui.allocate_space(vec2(300.0, 18.0));
+    paint_selected_row(ui, selected);
+    ui.scope(|ui| {
+        ui.set_max_width(120.0);
+        unbroken_value(
+            ui,
+            egui::RichText::new("TLS13_AES_256_GCM_SHA384").monospace(),
+        );
+    });
+    let sha256 = "A0:A1:A2:A3:A4:A5:A6:A7:A8:A9:AA:AB:AC:AD:AE:AF";
+    fingerprint(ui, egui::RichText::new(sha256).monospace(), 11, "Copy");
     let right = StatusRight {
         text: "Standard user",
         tooltip: "Not elevated.",
@@ -283,6 +334,9 @@ fn every_text_of_a_part_is_one_of_the_four_sizes() {
         "Connections",
         "UDP 0.0.0.0:6000",
         "Left 1",
+        "Auto-scroll",
+        "Filter",
+        "Pause",
     ] {
         assert!(
             texts.iter().any(|(_, _, t)| t == wanted),

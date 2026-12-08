@@ -109,17 +109,34 @@ pub struct Accent {
     pub soft: ThemeColor,
 }
 
+/// How far the default accent's faint tint ([`Accent::soft`]) is mixed from egui's selection fill
+/// towards the panel background: mostly the panel, so a selected row stays faint (COL-2).
+const DEFAULT_SOFT_MIX: f32 = 0.8;
+/// How far the default accent's hover fill ([`Accent::hover`]) is mixed from egui's selection fill
+/// towards the panel background: a little, so it stays apart from the fill and the accent text on
+/// it keeps at least its contrast on the fill.
+const DEFAULT_HOVER_MIX: f32 = 0.2;
+
 impl Default for Accent {
-    /// egui's own selection colours: what the parts use when no accent was given ([`apply`],
-    /// [`set_accent`]).
+    /// What the parts use when no accent was given ([`apply`], [`set_accent`]): egui's own
+    /// selection colours for [`Accent::fill`] and [`Accent::text`]. egui has no faint tint or
+    /// hover fill of its own, so [`Accent::soft`] and [`Accent::hover`] are egui's selection fill
+    /// mixed towards egui's panel background, in each theme: the tint mostly, the hover fill a
+    /// little.
     fn default() -> Self {
-        let (light, dark) = (Visuals::light().selection, Visuals::dark().selection);
-        let fill = ThemeColor::new(light.bg_fill, dark.bg_fill);
+        let (light, dark) = (Visuals::light(), Visuals::dark());
+        let fill = ThemeColor::new(light.selection.bg_fill, dark.selection.bg_fill);
+        let towards_panel = |t: f32| {
+            ThemeColor::new(
+                fill.light.lerp_to_gamma(light.panel_fill, t),
+                fill.dark.lerp_to_gamma(dark.panel_fill, t),
+            )
+        };
         Accent {
             fill,
-            text: ThemeColor::new(light.stroke.color, dark.stroke.color),
-            hover: fill,
-            soft: fill,
+            text: ThemeColor::new(light.selection.stroke.color, dark.selection.stroke.color),
+            hover: towards_panel(DEFAULT_HOVER_MIX),
+            soft: towards_panel(DEFAULT_SOFT_MIX),
         }
     }
 }
@@ -271,6 +288,7 @@ pub(crate) const TEST_ACCENT: Accent = Accent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::contrast_ratio as contrast;
 
     #[test]
     fn apply_sets_the_theme_and_accent() {
@@ -362,25 +380,6 @@ mod tests {
         }
     }
 
-    /// WCAG 2.1 relative luminance of an opaque colour.
-    fn luminance(c: Color32) -> f64 {
-        let channel = |v: u8| {
-            let s = f64::from(v) / 255.0;
-            if s <= 0.03928 {
-                s / 12.92
-            } else {
-                ((s + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
-    }
-
-    /// WCAG 2.1 contrast ratio of two opaque colours.
-    fn contrast(a: Color32, b: Color32) -> f64 {
-        let (la, lb) = (luminance(a), luminance(b));
-        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
-    }
-
     /// In both themes an input field has a border at rest, and the border stands out by 3:1 or
     /// more (WCAG 2.1, 1.4.11) against the field and against the window and panel backgrounds.
     #[test]
@@ -411,6 +410,9 @@ mod tests {
         assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 1e-9);
     }
 
+    /// Without an accent the parts use the default one, whose fill and text are egui's selection
+    /// colours (its faint tint and hover fill are its own:
+    /// `the_default_accent_keeps_a_faint_row_and_a_3_to_1_bar`).
     #[test]
     fn without_an_accent_the_parts_use_egui_selection_colours() {
         let ctx = egui::Context::default();
@@ -421,6 +423,47 @@ mod tests {
         assert_eq!(p.accent_text, light.selection.stroke.color);
         set_accent(&ctx, TEST_ACCENT);
         assert_eq!(accent(&ctx), TEST_ACCENT);
+    }
+
+    /// The default accent keeps COL-2 (decision U-1) in both themes: the background of a
+    /// selected row (its faint tint) is fainter against the panel than the fill, so the row's text
+    /// reads better on it than on the fill; the bar at the row's left (the accent text colour)
+    /// stands out by 3:1 or more (WCAG 2.1, 1.4.11) against that background and against the
+    /// panel. The hover fill is apart from the fill and the tint, and the accent text on it keeps
+    /// at least its contrast on the fill and at least 4.5:1 (WCAG 2.1, 1.4.3).
+    #[test]
+    fn the_default_accent_keeps_a_faint_row_and_a_3_to_1_bar() {
+        let a = Accent::default();
+        for v in [Visuals::light(), Visuals::dark()] {
+            let p = palette(&v, a);
+            let (fill, soft, bar, hover) =
+                (p.accent_fill, p.accent_soft, p.accent_text, p.accent_hover);
+            let (panel, text) = (v.panel_fill, v.text_color());
+            let theme = if v.dark_mode { "dark" } else { "light" };
+            assert!(
+                contrast(soft, panel) < contrast(fill, panel),
+                "{theme}: the tint {soft:?} is not fainter than the fill {fill:?}"
+            );
+            assert!(
+                contrast(text, soft) > contrast(text, fill),
+                "{theme}: text on the tint"
+            );
+            for (what, bg) in [("tint", soft), ("panel", panel)] {
+                let ratio = contrast(bar, bg);
+                assert!(ratio >= 3.0, "{theme} bar against the {what}: {ratio:.3}");
+            }
+            assert!(hover != fill && hover != soft, "{theme}: {hover:?}");
+            assert_ne!(hover, fill, "{theme}: the hover fill is the fill");
+            assert!(
+                contrast(bar, hover) >= contrast(bar, fill),
+                "{theme}: the accent text on the hover fill"
+            );
+            let ratio = contrast(bar, hover);
+            assert!(
+                ratio >= 4.5,
+                "{theme}: the accent text on the hover fill: {ratio:.3}"
+            );
+        }
     }
 
     #[test]

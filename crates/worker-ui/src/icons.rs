@@ -120,7 +120,7 @@ mod tests {
     use crate::test_support::run_frame;
 
     /// The icons of the crate subset, in lucide names: the icons the crate parts draw.
-    const WANTED: [&str; 9] = [
+    const WANTED: [&str; 12] = [
         "chevron-left",
         "chevron-right",
         "chevron-down",
@@ -130,6 +130,9 @@ mod tests {
         "triangle-alert",
         "circle-alert",
         "folder-open",
+        "arrow-up",
+        "arrow-down",
+        "copy",
     ];
 
     #[test]
@@ -137,7 +140,7 @@ mod tests {
         let have: BTreeSet<&str> = Icon::ALL.iter().map(|i| i.lucide_name()).collect();
         let want: BTreeSet<&str> = WANTED.into_iter().collect();
         assert_eq!(have, want);
-        assert_eq!(Icon::ALL.len(), 9);
+        assert_eq!(Icon::ALL.len(), 12);
     }
 
     #[test]

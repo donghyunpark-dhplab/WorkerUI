@@ -12,6 +12,9 @@
     ["CircleCheck", "circle-check"],
     ["TriangleAlert", "triangle-alert"],
     ["CircleAlert", "circle-alert"],
-    ["FolderOpen", "folder-open"]
+    ["FolderOpen", "folder-open"],
+    ["ArrowUp", "arrow-up"],
+    ["ArrowDown", "arrow-down"],
+    ["Copy", "copy"]
   ]
 }
