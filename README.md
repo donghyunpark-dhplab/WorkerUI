@@ -149,6 +149,16 @@ Without a Korean font the Hangul tests fail rather than skip.
 
 ## Changes
 
+### 0.3.2
+
+No breaking changes: every 0.3.1 public item is unchanged.
+
+Fixed:
+
+- `Dialog`: while the body scrolls, the window is wider by the scroll bar's room, so content as
+  wide as the dialog (a `FormGrid` of the dialog's width) still fits and the title bar spans the
+  window frame. Before, the frame grew by the scroll bar and the title bar ended short of it.
+
 ### 0.3.1
 
 No breaking changes: every 0.3.0 public item is unchanged.

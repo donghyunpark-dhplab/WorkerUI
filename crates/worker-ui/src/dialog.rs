@@ -385,7 +385,20 @@ impl<'a> Dialog<'a> {
         // the title bar (as wide as the room egui gives) was shorter than the window by the
         // margins (14 points with egui's margins). Give the outer width the content needs, so
         // the room, the title bar and the content agree.
-        let outer_width = self.width
+        //
+        // A body that scrolls gets the scroll bar's room on top of the content's width (the
+        // content keeps its width, and a form as wide as the dialog still fits): the window is
+        // that much wider while the body scrolls, and the title bar with it. Whether it scrolls
+        // was measured in the last frame.
+        let scrolled_id = self.id.with("scrolled");
+        let scrolled: bool = ctx.data(|d| d.get_temp(scrolled_id)).unwrap_or(false);
+        let content_width = self.width
+            + if scrolled {
+                ctx.global_style().spacing.scroll.allocated_width()
+            } else {
+                0.0
+            };
+        let outer_width = content_width
             + egui::Frame::window(&ctx.global_style())
                 .total_margin()
                 .sum()
@@ -413,7 +426,7 @@ impl<'a> Dialog<'a> {
             None => window.anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]),
         };
         let shown = window.show(ctx, |ui| {
-            ui.set_width(self.width);
+            ui.set_width(content_width);
             let mut body = DialogBody {
                 max_height: body_max_h,
                 drawn: None,
@@ -449,6 +462,7 @@ impl<'a> Dialog<'a> {
         ctx.data_mut(|d| {
             d.insert_temp(chrome_id, chrome);
             d.insert_temp(want_id, chrome + content_h);
+            d.insert_temp(scrolled_id, scrolls);
         });
         if left_top.is_none()
             && let Some(before) = size_before
@@ -870,6 +884,69 @@ mod tests {
                         "{case}: title bar {bar:?}, frame {frame:?}"
                     );
                 }
+            }
+        }
+    }
+
+    /// A body that scrolls in a small app window, filled by a [`FormGrid`] as wide as the dialog
+    /// (a product session form): the scroll bar takes its room, the content does not shrink, and
+    /// the title bar still spans the window frame (it used to end short of the frame by the scroll
+    /// bar's width).
+    #[test]
+    fn the_title_bar_spans_the_window_when_a_fixed_width_body_scrolls() {
+        let ctx = ctx();
+        let visuals = ctx.style_of(egui::Theme::Light).visuals.clone();
+        let (frame_fill, bar_fill) = (visuals.window_fill(), visuals.widgets.open.weak_bg_fill);
+        fn rects(s: &egui::Shape, fill: egui::Color32, out: &mut Vec<Rect>) {
+            match s {
+                egui::Shape::Vec(v) => v.iter().for_each(|s| rects(s, fill, out)),
+                egui::Shape::Rect(r) if r.fill == fill => out.push(r.rect),
+                _ => {}
+            }
+        }
+        let form = |ui: &mut Ui| {
+            let label_w = crate::widgets::FormGrid::label_width_for(ui, &["Name"]);
+            let offset = label_w + ui.spacing().item_spacing.x;
+            // As wide as the dialog (420), whatever room the body leaves.
+            let grid = crate::widgets::FormGrid::new(label_w, 420.0 - offset);
+            for i in 0..40 {
+                let mut v = format!("Field {i}");
+                grid.row(ui, "Name", None, None, |ui| {
+                    crate::widgets::text_input(ui, &mut v, "", false)
+                });
+            }
+        };
+        for buttons in [true, false] {
+            for header in [false, true] {
+                let (l, out) = settled(
+                    &ctx,
+                    (1200.0, 600.0),
+                    "Edit session",
+                    header,
+                    buttons,
+                    &form,
+                );
+                let case = format!("header {header} buttons {buttons}");
+                assert!(l.scrolls, "{case}: the body scrolls");
+                let (mut frames, mut bars) = (Vec::new(), Vec::new());
+                for c in &out.shapes {
+                    rects(&c.shape, frame_fill, &mut frames);
+                    rects(&c.shape, bar_fill, &mut bars);
+                }
+                let frame = frames
+                    .into_iter()
+                    .filter(|r| l.window.expand(0.5).contains_rect(*r))
+                    .max_by(|a, b| a.area().total_cmp(&b.area()))
+                    .unwrap_or_else(|| panic!("{case}: window frame"));
+                let bar = bars
+                    .into_iter()
+                    .find(|r| (r.top() - frame.top()).abs() < 0.5)
+                    .unwrap_or_else(|| panic!("{case}: title bar in {frame:?}"));
+                assert!(
+                    (bar.left() - frame.left()).abs() < 0.5
+                        && (bar.right() - frame.right()).abs() < 0.5,
+                    "{case}: title bar {bar:?}, frame {frame:?}"
+                );
             }
         }
     }
