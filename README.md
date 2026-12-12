@@ -149,6 +149,19 @@ Without a Korean font the Hangul tests fail rather than skip.
 
 ## Changes
 
+### 0.3.4
+
+No breaking changes: every 0.3.3 public item is unchanged.
+
+Fixed:
+
+- `Dialog`: 0.3.3 kept the top edge of an open dialog fixed even when its content grew past
+  the room below, so a dialog opened short scrolled while the app window still had room for all
+  of it. Now the top stays only while the content fits below it; content that wants more moves
+  the window up as far as it has to (never into the top margin), and it does not move back down
+  when the content gets shorter. The body scrolls only when the dialog needs more than the app
+  window leaves with `DIALOG_SCREEN_MARGIN` free on all four sides.
+
 ### 0.3.3
 
 One change can break code: `DialogButtons` has two more public fields (`note`, `tooltip`), so code

@@ -280,12 +280,13 @@ impl<'a> Dialog<'a> {
     /// when no popup (such as a combo box's list) is open, as it closes that first, and no modal
     /// window (such as a [`confirm`]) is open over the dialog. `None` while closed.
     ///
-    /// The window opens in the middle of the app window. While it is open its top edge does not
-    /// move: its height follows the content, growing down, and when the content is taller than
-    /// the room down to the margin at the bottom of the app window, the body scrolls (the
-    /// buttons stay in view). Only an app window that gets smaller moves it in, as far as it
-    /// has to ([`DIALOG_SCREEN_MARGIN`] is kept free on all four sides), and it keeps that new
-    /// place.
+    /// The window opens in the middle of the app window. While it is open its top edge stays
+    /// where it is as long as the content fits below it: its height follows the content, growing
+    /// down. When the content wants more than the room down to the margin at the bottom of the
+    /// app window, the window moves up as far as it has to, and stays there when the content
+    /// gets shorter again. Only content taller than the app window leaves (with
+    /// [`DIALOG_SCREEN_MARGIN`] free on all four sides) makes the body scroll (the buttons stay
+    /// in view). An app window that gets smaller moves it in the same way.
     pub fn show<R>(
         self,
         ctx: &Context,
@@ -391,9 +392,10 @@ impl<'a> Dialog<'a> {
         // The window's parts besides the body were measured in the last frame.
         let chrome_id = self.id.with("chrome");
         let chrome: f32 = ctx.data(|d| d.get_temp(chrome_id)).unwrap_or(CHROME_GUESS);
-        // The window's height in the last frame.
-        let height_id = self.id.with("height");
-        let height: f32 = ctx.data(|d| d.get_temp(height_id)).unwrap_or(0.0);
+        // The height the window wanted in the last frame: its parts besides the body and the
+        // whole body (also the part that had to scroll).
+        let wanted_id = self.id.with("wanted");
+        let wanted: f32 = ctx.data(|d| d.get_temp(wanted_id)).unwrap_or(0.0);
         let screen = ctx.content_rect();
 
         // Escape closes the dialog (as [Cancel] when it has buttons), unless it closes an open
@@ -423,12 +425,15 @@ impl<'a> Dialog<'a> {
                 .total_margin()
                 .sum()
                 .x;
-        // Once the window has a place, its top stays there: only a smaller app window moves it
-        // in (and the new place is kept). The body then gets the room down to the margin at the
-        // bottom of the app window. Before it has a place the window is in the middle, and the
-        // body may be as tall as the app window leaves room for.
+        // Once the window has a place, its top stays there while the content fits below it. When
+        // the content wants more room than is left down to the margin, the window moves up as
+        // far as it has to (no further than the margin at the top), and stays there when the
+        // content gets shorter again. A smaller app window moves it in too. The new place is
+        // kept. Only a window that wants more than the app window leaves (all four margins) has
+        // a body that scrolls. Before it has a place the window is in the middle, and the body
+        // may be as tall as the app window leaves room for.
         let left_top = left_top.map(|pos| {
-            let moved = kept_place(pos, vec2(outer_width, height), screen);
+            let moved = kept_place(pos, vec2(outer_width, wanted), screen);
             if moved != pos {
                 ctx.data_mut(|d| d.insert_temp(place_id, moved));
             }
@@ -506,11 +511,16 @@ impl<'a> Dialog<'a> {
         let shown = shown?;
         let window_rect = shown.response.rect;
         note_window(ctx, window_rect);
-        let (inner, body, scrolls, _content_h, row) = shown.inner?;
+        let (inner, body, scrolls, content_h, row) = shown.inner?;
         let chrome = (window_rect.height() - body.height()).max(0.0);
+        let wants = chrome + content_h.max(body.height());
+        if (wants - wanted).abs() > 0.5 {
+            // The place follows next frame.
+            ctx.request_repaint();
+        }
         ctx.data_mut(|d| {
             d.insert_temp(chrome_id, chrome);
-            d.insert_temp(height_id, window_rect.height());
+            d.insert_temp(wanted_id, wants);
             d.insert_temp(scrolled_id, scrolls);
         });
         if left_top.is_none()
@@ -567,12 +577,12 @@ pub(crate) fn drawn_windows(ctx: &Context) -> Vec<Rect> {
         .unwrap_or_default()
 }
 
-/// Where a dialog window kept at `place` (its left top) in `screen` goes when it is `size` big
-/// (its height as it is now): `place`, unless the window would then reach into the margin
-/// ([`DIALOG_SCREEN_MARGIN`]) at an edge of the app window; then moved in as far as it has to,
-/// but not into the margin at the other side. A window that a smaller app window moves in thus
-/// keeps the margin on all four sides. The place does not depend on what the content wants, so
-/// the top of an open window stays where it is while the content changes.
+/// Where a dialog window kept at `place` (its left top) in `screen` goes when it wants to be
+/// `size` big (the height its content wants): `place`, unless the window would then reach into
+/// the margin ([`DIALOG_SCREEN_MARGIN`]) at an edge of the app window; then moved in as far as
+/// it has to, but not into the margin at the other side. A window that grows or that a smaller
+/// app window moves in thus keeps the margin on all four sides, and its top moves only when it
+/// has to.
 fn kept_place(place: Pos2, size: egui::Vec2, screen: Rect) -> Pos2 {
     let along = |at: f32, len: f32, start: f32, end: f32| {
         let len = len.min(end - start - 2.0 * DIALOG_SCREEN_MARGIN);
@@ -1049,9 +1059,9 @@ mod tests {
     }
 
     /// A dialog whose body scrolls in a small app window leaves the same room above and below
-    /// it when it opens that tall, with or without a header, with or without the bottom row, in
-    /// a few small sizes. When it grows that tall after opening shorter, its top stays where it
-    /// was (`the_top_of_an_open_dialog_does_not_move`).
+    /// it, with or without a header, with or without the bottom row, in a few small sizes:
+    /// whether it opened that tall or grew that tall after opening shorter (it then moved up to
+    /// the margin).
     #[test]
     fn a_scrolling_dialog_leaves_the_same_room_above_and_below() {
         for size in [(720.0, 480.0), (800.0, 520.0), (720.0, 400.0)] {
@@ -1074,11 +1084,7 @@ mod tests {
                         let above = l.window.top();
                         let below = size.1 - l.window.bottom();
                         if let Some(top) = kept {
-                            // Grown after opening: the top did not move, so the room below is
-                            // the margin and no more.
-                            assert!((above - top).abs() < 0.5, "{case}: from {top} to {above}");
-                            assert!(below >= DIALOG_SCREEN_MARGIN - 0.5, "{case}: {below}");
-                            continue;
+                            assert!(above < top, "{case}: moved up from {top} to {above}");
                         }
                         assert!(above >= DIALOG_SCREEN_MARGIN - 0.5, "{case}: {above}");
                         assert!((above - below).abs() <= 1.0, "{case}: {above} vs {below}");
@@ -1193,11 +1199,12 @@ mod tests {
         assert!(text.contains("Name is empty"), "{text:?}");
     }
 
-    /// While a dialog is open its top edge stays where it is when the content gets taller or
-    /// shorter: it grows down into the room under it, and once the app window has no more room
-    /// the body scrolls, with the buttons still inside the app window.
+    /// While a dialog is open its top edge stays where it is as long as the content fits below
+    /// it. Content that wants more moves the window up as far as it has to (never into the top
+    /// margin), and a shorter content later does not move it back down. The body scrolls only
+    /// once the window uses all the room the app window leaves.
     #[test]
-    fn the_top_of_an_open_dialog_does_not_move() {
+    fn an_open_dialog_moves_up_only_as_far_as_its_content_needs() {
         for size in [(720.0, 480.0), (1100.0, 720.0)] {
             for buttons in [true, false] {
                 for header in [false, true] {
@@ -1205,10 +1212,10 @@ mod tests {
                     let case = format!("{size:?} header {header} buttons {buttons}");
                     let screen = Rect::from_min_size(Pos2::ZERO, vec2(size.0, size.1));
                     let (short, _) = settled(&ctx, size, "New session", header, buttons, &lines(3));
-                    let top = short.window.top();
+                    let mut top = short.window.top();
                     assert!(!short.scrolls, "{case}");
                     let mut open = true;
-                    for n in [8, 20, 60, 5, 60] {
+                    for n in [4, 8, 20, 60, 5, 60] {
                         let mut last = None;
                         for _ in 0..12 {
                             last = frame(
@@ -1225,20 +1232,40 @@ mod tests {
                         }
                         let l = last.expect("open");
                         let case = format!("{case} lines {n}: {:?}", l.window);
-                        assert!((l.window.top() - top).abs() < 0.5, "{case}: top {top}");
+                        // Never down; up only when the bottom margin is reached.
+                        assert!(l.window.top() <= top + 0.5, "{case}: top was {top}");
+                        let below = size.1 - l.window.bottom();
+                        if l.window.top() < top - 0.5 {
+                            assert!(
+                                (below - DIALOG_SCREEN_MARGIN).abs() < 1.0,
+                                "{case}: {below}"
+                            );
+                        }
+                        assert!(l.window.top() >= DIALOG_SCREEN_MARGIN - 0.5, "{case}");
+                        assert!(below >= DIALOG_SCREEN_MARGIN - 0.5, "{case}");
                         assert!(screen.expand(0.5).contains_rect(l.window), "{case}");
-                        assert!(
-                            size.1 - l.window.bottom() >= DIALOG_SCREEN_MARGIN - 0.5,
-                            "{case}"
-                        );
+                        // Scrolls only with the whole room used.
+                        if l.scrolls {
+                            assert!(
+                                (l.window.top() - DIALOG_SCREEN_MARGIN).abs() < 1.0,
+                                "{case}"
+                            );
+                        }
                         if n == 60 {
                             assert!(l.scrolls, "{case}");
+                        }
+                        if n == 4 {
+                            assert!(
+                                (l.window.top() - top).abs() < 0.5,
+                                "{case}: a little taller stays"
+                            );
                         }
                         if buttons {
                             for r in [l.primary, l.cancel] {
                                 assert!(l.window.expand(0.5).contains_rect(r), "{case}: {r:?}");
                             }
                         }
+                        top = l.window.top();
                     }
                 }
             }
