@@ -97,6 +97,17 @@ pub fn path_label(ui: &mut Ui, path: &str, look: PathText) -> PathLabel {
     PathLabel { folder, file }
 }
 
+/// A path as one text, e.g. a file the user must find or copy in a form: one line when it fits,
+/// otherwise broken only after folder separators; the file name stays on the line of the folder
+/// before it while it fits (unlike [`path_label`], which gives the file name a line of its own,
+/// U-17). It can be selected and copied.
+pub fn path_line(ui: &mut Ui, path: &str, look: PathText) -> Response {
+    let style = look.style();
+    let width = ui.available_width();
+    let lines = wrap_at_separators(path, width, |s| text_width(ui, s, style.clone()));
+    ui.add(egui::Label::new(look.rich(lines)).wrap().selectable(true))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +131,28 @@ mod tests {
         );
         assert_eq!(wrap_at_separators("x.txt", 100.0, chars), "x.txt");
         assert_eq!(wrap_at_separators("", 100.0, chars), "");
+    }
+
+    /// A path that fits is one line, file name included; a narrow column breaks it only after a
+    /// separator.
+    #[test]
+    fn a_path_line_is_one_line_when_it_fits() {
+        let path = "C:\\ACSWorker-demo\\config\\tls\\ca.pem";
+        let ctx = egui::Context::default();
+        crate::fonts::install(&ctx, None);
+        let mut wide = 0.0;
+        run_frame(&ctx, |ui| {
+            ui.set_width(600.0);
+            wide = path_line(ui, path, PathText::Secondary).rect.height();
+        });
+        let mut narrow = 0.0;
+        run_frame(&ctx, |ui| {
+            ui.set_width(80.0);
+            narrow = path_line(ui, path, PathText::Secondary).rect.height();
+        });
+        assert!(narrow > wide * 1.5, "{wide} {narrow}");
+        let chars = |s: &str| s.chars().count() as f32;
+        assert_eq!(wrap_at_separators(path, 100.0, chars), path);
     }
 
     #[test]

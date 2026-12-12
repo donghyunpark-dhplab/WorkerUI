@@ -162,6 +162,12 @@ pub struct DialogButtons<'a> {
     /// Why the primary action cannot be done now: the primary button is then disabled, with this
     /// as its tooltip.
     pub blocked: Option<&'a str>,
+    /// A line of small, weak text at the left of the bottom row. It wraps when the room is
+    /// narrow, and never moves the buttons.
+    pub note: Option<&'a str>,
+    /// The tooltip of the primary button while it is not blocked (when it is, `blocked` is the
+    /// tooltip).
+    pub tooltip: Option<&'a str>,
 }
 
 impl<'a> DialogButtons<'a> {
@@ -171,6 +177,8 @@ impl<'a> DialogButtons<'a> {
             cancel,
             icon: None,
             blocked: None,
+            note: None,
+            tooltip: None,
         }
     }
 
@@ -181,6 +189,18 @@ impl<'a> DialogButtons<'a> {
 
     pub fn blocked(mut self, why: Option<&'a str>) -> Self {
         self.blocked = why;
+        self
+    }
+
+    /// A line of small, weak text at the left of the bottom row ([`DialogButtons::note`] field).
+    pub fn note(mut self, note: Option<&'a str>) -> Self {
+        self.note = note;
+        self
+    }
+
+    /// The tooltip of the primary button while it is not blocked.
+    pub fn tooltip(mut self, tooltip: Option<&'a str>) -> Self {
+        self.tooltip = tooltip;
         self
     }
 }
@@ -260,10 +280,12 @@ impl<'a> Dialog<'a> {
     /// when no popup (such as a combo box's list) is open, as it closes that first, and no modal
     /// window (such as a [`confirm`]) is open over the dialog. `None` while closed.
     ///
-    /// The window opens in the middle of the app window and then stays where it is while its
-    /// height follows the content, unless it grows into the margin at the bottom of the app
-    /// window, or the app window gets smaller: it then moves in as far as it has to
-    /// ([`DIALOG_SCREEN_MARGIN`] is kept free on all four sides).
+    /// The window opens in the middle of the app window. While it is open its top edge does not
+    /// move: its height follows the content, growing down, and when the content is taller than
+    /// the room down to the margin at the bottom of the app window, the body scrolls (the
+    /// buttons stay in view). Only an app window that gets smaller moves it in, as far as it
+    /// has to ([`DIALOG_SCREEN_MARGIN`] is kept free on all four sides), and it keeps that new
+    /// place.
     pub fn show<R>(
         self,
         ctx: &Context,
@@ -369,12 +391,10 @@ impl<'a> Dialog<'a> {
         // The window's parts besides the body were measured in the last frame.
         let chrome_id = self.id.with("chrome");
         let chrome: f32 = ctx.data(|d| d.get_temp(chrome_id)).unwrap_or(CHROME_GUESS);
-        // The height the window wants for all of its content (its body not cut), from the last
-        // frame.
-        let want_id = self.id.with("want");
-        let want: Option<f32> = ctx.data(|d| d.get_temp(want_id));
+        // The window's height in the last frame.
+        let height_id = self.id.with("height");
+        let height: f32 = ctx.data(|d| d.get_temp(height_id)).unwrap_or(0.0);
         let screen = ctx.content_rect();
-        let body_max_h = (screen.height() - 2.0 * DIALOG_SCREEN_MARGIN - chrome).max(BODY_MIN_H);
 
         // Escape closes the dialog (as [Cancel] when it has buttons), unless it closes an open
         // popup first, or a modal window (such as a confirmation) is open over it.
@@ -403,6 +423,22 @@ impl<'a> Dialog<'a> {
                 .total_margin()
                 .sum()
                 .x;
+        // Once the window has a place, its top stays there: only a smaller app window moves it
+        // in (and the new place is kept). The body then gets the room down to the margin at the
+        // bottom of the app window. Before it has a place the window is in the middle, and the
+        // body may be as tall as the app window leaves room for.
+        let left_top = left_top.map(|pos| {
+            let moved = kept_place(pos, vec2(outer_width, height), screen);
+            if moved != pos {
+                ctx.data_mut(|d| d.insert_temp(place_id, moved));
+            }
+            moved
+        });
+        let room = match left_top {
+            Some(pos) => screen.bottom() - DIALOG_SCREEN_MARGIN - pos.y,
+            None => screen.height() - 2.0 * DIALOG_SCREEN_MARGIN,
+        };
+        let body_max_h = (room - chrome).max(BODY_MIN_H);
         let mut keep_open = true;
         let window = egui::Window::new(self.title)
             .id(self.id)
@@ -418,11 +454,7 @@ impl<'a> Dialog<'a> {
             // window's height to start with (the window is still as tall as its content).
             .default_height(screen.height());
         let window = match left_top {
-            Some(pos) => window.current_pos(kept_place(
-                pos,
-                vec2(outer_width, want.unwrap_or(0.0)),
-                screen,
-            )),
+            Some(pos) => window.current_pos(pos),
             None => window.anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]),
         };
         let shown = window.show(ctx, |ui| {
@@ -448,8 +480,25 @@ impl<'a> Dialog<'a> {
                         }
                         None => buttons.primary.into(),
                     };
-                    let primary = primary_button(ui, buttons.blocked, text);
-                    (primary, ui.button(buttons.cancel))
+                    let mut primary = primary_button(ui, buttons.blocked, text);
+                    if buttons.blocked.is_none()
+                        && let Some(tip) = buttons.tooltip
+                    {
+                        primary = primary.on_hover_text(tip);
+                    }
+                    let cancel = ui.button(buttons.cancel);
+                    if let Some(note) = buttons.note {
+                        // What is left at the left of the buttons: the note wraps in it.
+                        let room = ui.available_width().max(0.0);
+                        ui.allocate_ui_with_layout(
+                            vec2(room, cancel.rect.height()),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
+                            },
+                        );
+                    }
+                    (primary, cancel)
                 })
             });
             (inner, shown, scrolls, content_h, row)
@@ -457,11 +506,11 @@ impl<'a> Dialog<'a> {
         let shown = shown?;
         let window_rect = shown.response.rect;
         note_window(ctx, window_rect);
-        let (inner, body, scrolls, content_h, row) = shown.inner?;
+        let (inner, body, scrolls, _content_h, row) = shown.inner?;
         let chrome = (window_rect.height() - body.height()).max(0.0);
         ctx.data_mut(|d| {
             d.insert_temp(chrome_id, chrome);
-            d.insert_temp(want_id, chrome + content_h);
+            d.insert_temp(height_id, window_rect.height());
             d.insert_temp(scrolled_id, scrolls);
         });
         if left_top.is_none()
@@ -519,11 +568,11 @@ pub(crate) fn drawn_windows(ctx: &Context) -> Vec<Rect> {
 }
 
 /// Where a dialog window kept at `place` (its left top) in `screen` goes when it is `size` big
-/// (its height: what it wants for all of its content): `place`, unless the window would then
-/// reach into the margin ([`DIALOG_SCREEN_MARGIN`]) at an edge of the app window; then moved in
-/// as far as it has to, but not into the margin at the other side. A window as tall as it can be
-/// (its body scrolls) thus leaves the same room above and below it, and a window that a smaller
-/// app window moves in keeps the margin on all four sides.
+/// (its height as it is now): `place`, unless the window would then reach into the margin
+/// ([`DIALOG_SCREEN_MARGIN`]) at an edge of the app window; then moved in as far as it has to,
+/// but not into the margin at the other side. A window that a smaller app window moves in thus
+/// keeps the margin on all four sides. The place does not depend on what the content wants, so
+/// the top of an open window stays where it is while the content changes.
 fn kept_place(place: Pos2, size: egui::Vec2, screen: Rect) -> Pos2 {
     let along = |at: f32, len: f32, start: f32, end: f32| {
         let len = len.min(end - start - 2.0 * DIALOG_SCREEN_MARGIN);
@@ -1000,9 +1049,9 @@ mod tests {
     }
 
     /// A dialog whose body scrolls in a small app window leaves the same room above and below
-    /// it, with or without a header, with or without the bottom row, in a few small sizes: when
-    /// it opens that tall, and when it grows that tall after opening shorter (it then moves up
-    /// from the place it kept).
+    /// it when it opens that tall, with or without a header, with or without the bottom row, in
+    /// a few small sizes. When it grows that tall after opening shorter, its top stays where it
+    /// was (`the_top_of_an_open_dialog_does_not_move`).
     #[test]
     fn a_scrolling_dialog_leaves_the_same_room_above_and_below() {
         for size in [(720.0, 480.0), (800.0, 520.0), (720.0, 400.0)] {
@@ -1025,10 +1074,171 @@ mod tests {
                         let above = l.window.top();
                         let below = size.1 - l.window.bottom();
                         if let Some(top) = kept {
-                            assert!(above < top, "{case}: from {top} to {above}");
+                            // Grown after opening: the top did not move, so the room below is
+                            // the margin and no more.
+                            assert!((above - top).abs() < 0.5, "{case}: from {top} to {above}");
+                            assert!(below >= DIALOG_SCREEN_MARGIN - 0.5, "{case}: {below}");
+                            continue;
                         }
                         assert!(above >= DIALOG_SCREEN_MARGIN - 0.5, "{case}: {above}");
                         assert!((above - below).abs() <= 1.0, "{case}: {above} vs {below}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Runs `n` frames of a dialog with `row` in an 800x600 app window, the pointer at `hover`
+    /// when given, and returns the last response and the text drawn in the last frame.
+    fn row_frames(
+        ctx: &Context,
+        row: &DialogButtons<'_>,
+        hover: Option<Pos2>,
+        n: usize,
+    ) -> (DialogResponse<()>, Vec<(String, Rect)>) {
+        let mut open = true;
+        let mut last = None;
+        for i in 0..n {
+            let mut events = Vec::new();
+            if let Some(p) = hover {
+                events.push(Event::PointerMoved(p));
+            }
+            let mut raw = input((800.0, 600.0), events);
+            raw.time = Some(i as f64 * 0.2);
+            let mut out = ctx.run_ui(raw, |ui| {
+                last = Dialog::new("note", "Note", 420.0).show(ui.ctx(), &mut open, row, |ui| {
+                    ui.label("Body");
+                });
+            });
+            out.textures_delta.clear();
+            if i + 1 == n {
+                let mut text = Vec::new();
+                for clipped in &out.shapes {
+                    collect_text(&clipped.shape, &mut text);
+                }
+                return (last.expect("open"), text);
+            }
+        }
+        unreachable!()
+    }
+
+    fn collect_text(s: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+        match s {
+            egui::Shape::Text(t) => out.push((
+                t.galley.text().to_owned(),
+                Rect::from_min_size(t.pos, t.galley.size()),
+            )),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| collect_text(s, out)),
+            _ => {}
+        }
+    }
+
+    /// A note sits in the bottom row left of the buttons, in small weak text, and the buttons
+    /// are where they are without it, even when it is long enough to wrap.
+    #[test]
+    fn a_note_sits_left_of_the_buttons_and_moves_none() {
+        let plain = DialogButtons::new("Save", "Cancel");
+        let long =
+            "A rather long note that does not fit in the room left of the buttons, so it wraps";
+        for note in ["Saved to the profile", long] {
+            let ctx = ctx();
+            let (base, _) = row_frames(&ctx, &plain, None, 12);
+            let ctx = self::ctx();
+            let (with, text) = row_frames(&ctx, &plain.note(Some(note)), None, 12);
+            assert_eq!(base.primary.x_range(), with.primary.x_range(), "{note}");
+            assert_eq!(base.cancel.x_range(), with.cancel.x_range(), "{note}");
+            assert_eq!(base.window.width(), with.window.width(), "{note}");
+            let drawn = text.iter().find(|(t, _)| t.starts_with(&note[..10]));
+            let (_, at) = drawn.expect("the note is drawn");
+            assert!(
+                at.right() <= with.cancel.left(),
+                "{note}: {at:?} {:?}",
+                with.cancel
+            );
+            assert!(at.left() < with.cancel.left() - 100.0, "{note}: {at:?}");
+            if note.len() < 30 {
+                assert_eq!(base.primary, with.primary, "{note}");
+                assert_eq!(base.cancel, with.cancel, "{note}");
+                assert_eq!(base.window.height(), with.window.height(), "{note}");
+            } else {
+                assert!(at.height() > 20.0, "wrapped: {at:?}");
+            }
+        }
+    }
+
+    /// The primary button's tooltip shows only while it is not blocked; a blocked button shows
+    /// the reason.
+    #[test]
+    fn the_tooltip_of_the_primary_button_shows_only_when_not_blocked() {
+        let ctx = || {
+            let ctx = ctx();
+            ctx.all_styles_mut(|s| {
+                s.interaction.tooltip_delay = 0.0;
+                s.interaction.show_tooltips_only_when_still = false;
+            });
+            ctx
+        };
+        let probe = ctx();
+        let (r, _) = row_frames(&probe, &DialogButtons::new("Save", "Cancel"), None, 12);
+        let at = r.primary.center();
+        let tip = "Saves and closes";
+        let open = DialogButtons::new("Save", "Cancel").tooltip(Some(tip));
+        let (_, text) = row_frames(&ctx(), &open, Some(at), 12);
+        let text: String = text.into_iter().map(|(t, _)| t + "\n").collect();
+        assert!(text.contains(tip), "{text:?}");
+        let blocked = open.blocked(Some("Name is empty"));
+        let (_, text) = row_frames(&ctx(), &blocked, Some(at), 12);
+        let text: String = text.into_iter().map(|(t, _)| t + "\n").collect();
+        assert!(!text.contains(tip), "{text:?}");
+        assert!(text.contains("Name is empty"), "{text:?}");
+    }
+
+    /// While a dialog is open its top edge stays where it is when the content gets taller or
+    /// shorter: it grows down into the room under it, and once the app window has no more room
+    /// the body scrolls, with the buttons still inside the app window.
+    #[test]
+    fn the_top_of_an_open_dialog_does_not_move() {
+        for size in [(720.0, 480.0), (1100.0, 720.0)] {
+            for buttons in [true, false] {
+                for header in [false, true] {
+                    let ctx = ctx();
+                    let case = format!("{size:?} header {header} buttons {buttons}");
+                    let screen = Rect::from_min_size(Pos2::ZERO, vec2(size.0, size.1));
+                    let (short, _) = settled(&ctx, size, "New session", header, buttons, &lines(3));
+                    let top = short.window.top();
+                    assert!(!short.scrolls, "{case}");
+                    let mut open = true;
+                    for n in [8, 20, 60, 5, 60] {
+                        let mut last = None;
+                        for _ in 0..12 {
+                            last = frame(
+                                &ctx,
+                                size,
+                                "New session",
+                                header,
+                                buttons,
+                                &mut open,
+                                vec![],
+                                &lines(n),
+                            )
+                            .0;
+                        }
+                        let l = last.expect("open");
+                        let case = format!("{case} lines {n}: {:?}", l.window);
+                        assert!((l.window.top() - top).abs() < 0.5, "{case}: top {top}");
+                        assert!(screen.expand(0.5).contains_rect(l.window), "{case}");
+                        assert!(
+                            size.1 - l.window.bottom() >= DIALOG_SCREEN_MARGIN - 0.5,
+                            "{case}"
+                        );
+                        if n == 60 {
+                            assert!(l.scrolls, "{case}");
+                        }
+                        if buttons {
+                            for r in [l.primary, l.cancel] {
+                                assert!(l.window.expand(0.5).contains_rect(r), "{case}: {r:?}");
+                            }
+                        }
                     }
                 }
             }

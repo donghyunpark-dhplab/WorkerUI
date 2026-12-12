@@ -149,6 +149,31 @@ Without a Korean font the Hangul tests fail rather than skip.
 
 ## Changes
 
+### 0.3.3
+
+One change can break code: `DialogButtons` has two more public fields (`note`, `tooltip`), so code
+that builds it as a struct literal must add them (or use `DialogButtons::new` and the setters,
+as every Worker app does). Every other 0.3.2 public item is unchanged.
+
+Added:
+
+- `path::path_line`: a path as one text, on one line when it fits and otherwise broken only
+  after folder separators, the file name kept with its folder while it fits (`path_label` still
+  gives the file name a line of its own).
+- `DialogButtons::note` (a small weak line at the left of the bottom row; it wraps and never
+  moves the buttons) and `DialogButtons::tooltip` (the primary button's tooltip while it is not
+  blocked).
+
+Fixed:
+
+- Weak text (hints such as `FormGrid::hint`, `RichText::weak`) is 4.5:1 or more against the
+  window and panel backgrounds in both themes (WCAG 1.4.3); egui's own was about 2.9:1 (light)
+  and 2.7:1 (dark). `apply` sets `Visuals::weak_text_color` (`#6B7280` light, `#9CA3AF` dark).
+- `Dialog`: while a dialog is open its top edge does not move when its content gets taller.
+  It grows down to the margin at the bottom of the app window, and then the body scrolls (the
+  buttons stay). It still opens in the middle, and still moves in when the app window gets
+  smaller.
+
 ### 0.3.2
 
 No breaking changes: every 0.3.1 public item is unchanged.

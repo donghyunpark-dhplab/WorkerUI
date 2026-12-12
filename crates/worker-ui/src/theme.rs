@@ -237,9 +237,21 @@ fn text_styles(style: &mut egui::Style) {
     .into();
 }
 
+/// Weak text (hints, `RichText::weak`) in the light theme: 4.5:1 or more (WCAG 2.1, 1.4.3) on
+/// the window and panel backgrounds. egui's own weak colour is about 2.9:1 there.
+pub(crate) const WEAK_TEXT_LIGHT: Color32 = Color32::from_rgb(0x6B, 0x72, 0x80);
+/// Weak text in the dark theme: 4.5:1 or more on the window and panel backgrounds (egui's own
+/// is about 2.7:1).
+pub(crate) const WEAK_TEXT_DARK: Color32 = Color32::from_rgb(0x9C, 0xA3, 0xAF);
+
 /// Accent, state text colours and widget shape of one theme.
 fn visuals(v: &mut Visuals, accent: Accent) {
     let p = palette(v, accent);
+    v.weak_text_color = Some(if v.dark_mode {
+        WEAK_TEXT_DARK
+    } else {
+        WEAK_TEXT_LIGHT
+    });
     v.selection.bg_fill = p.accent_fill;
     v.selection.stroke = Stroke::new(1.0, p.accent_text);
     v.warn_fg_color = p.warn_text;
@@ -493,6 +505,26 @@ mod tests {
                 ratio >= 4.5,
                 "{theme}: the accent text on the hover fill: {ratio:.3}"
             );
+        }
+    }
+
+    /// Weak text (hints, `.weak()` labels) reaches 4.5:1 (WCAG 2.1, 1.4.3) on the window and
+    /// panel backgrounds in both themes.
+    #[test]
+    fn weak_text_reaches_4_5_to_1_in_both_themes() {
+        let ctx = egui::Context::default();
+        apply(&ctx, ThemePreference::Light, TEST_ACCENT);
+        for (t, want) in [
+            (egui::Theme::Light, WEAK_TEXT_LIGHT),
+            (egui::Theme::Dark, WEAK_TEXT_DARK),
+        ] {
+            let v = ctx.style_of(t).visuals.clone();
+            assert_eq!(v.weak_text_color(), want, "{t:?}");
+            for (what, bg) in [("window", v.window_fill()), ("panel", v.panel_fill)] {
+                let ratio = contrast(v.weak_text_color(), bg);
+                eprintln!("weak {t:?} {what}: {ratio:.3}");
+                assert!(ratio >= 4.5, "{t:?} {what}: {ratio:.3} against {bg:?}");
+            }
         }
     }
 
